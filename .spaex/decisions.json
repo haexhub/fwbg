@@ -1,9 +1,24 @@
 {
-  "schema_version": 1,
-  "checked": {
-    "source_hash": "2c62643e19bdac950d5b717889fbb76ef5c494219116d3315299af5d5f7e38d0",
-    "prompt_hash": "aad1b9eb44b8d38d2bb92a30d9806c85710edad91159543012d0d3a0c686372a"
+  "schema_version": 2,
+  "analysis": {
+    "prompt_hash": "aad1b9eb44b8d38d2bb92a30d9806c85710edad91159543012d0d3a0c686372a",
+    "fragments": {
+      "com.github.haexmas.atoms.ast-grep/ast-grep-structural-search": "85cd088a17a0770d4ad28dafd35a093120156ce737c750b1d06aff361642e034",
+      "com.github.haexmas.atoms.coding-guideline-go/go": "d97de80475a7b2ab25ecf20ed9dd3beb3ecc2c49fea3f7a806164e536bd6a438",
+      "com.github.haexmas.atoms.coding-guideline-go/go-testing": "88d926fefec42cfba124cfb90b61041c8f7db8f3d685faa2fbe28098a677c627",
+      "com.github.haexmas.atoms.coding-guideline-javascript-typescript/javascript-typescript": "9106a6ef6c9f0a12f5b781fee5d0f808f5f3fdb66f8f4ba100674e1a97bfebfa",
+      "com.github.haexmas.atoms.coding-guideline-javascript-typescript/javascript-typescript-testing": "f1c0566276c3f2420bbf4790e16e80a2167a36c2e877ac103a80c76002ee6b23",
+      "com.github.haexmas.atoms.coding-guideline-python/python": "b9f74250e684754fa371095fd0d8f47ae7896e9db2f83a605e215eb593ece2b1",
+      "com.github.haexmas.atoms.coding-guideline-python/python-testing": "0f62b93adadacac1d438e2018e46def8acab4a55b466e7d8679d87fdbffc6e99",
+      "com.github.haexmas.atoms.coding-guideline-rust/rust": "63a539e9e99b16b0291b5d3ad894d34e096e70369fab3cd972a7256f95fd9729",
+      "com.github.haexmas.atoms.coding-guideline-rust/rust-testing": "b685349d72cd388dfeda17d7978f8120c4db2b5b50a885d4e041793a9cb6c5d1",
+      "com.github.haexmas.atoms.general-coding/general-coding": "84bdc8a6fc61e65cba0de9b8fd1ae5a9fbdb43cf18dde2ffee7e24381fc6b9e2",
+      "com.github.haexmas.atoms.graphify-first-authoring/graphify-context-map": "d67c5cbe9adc0cc9c4e11e0aa574020c93c162e61bc3beb2595952384f63286b",
+      "com.github.haexmas.atoms.graphify-first-authoring/graphify-first-authoring": "3736fb52d0c2b1987034ff5d27e0b5aee287f0e3ffcbd79ef745972eecafd6ec",
+      "com.github.haexmas.atoms.ponytail/ponytail": "141aff8ea5c515e4ddd5f9b80cc5fd6d4c90dbb5e40229a20e6a06ad796281ad"
+    }
   },
+  "open": [],
   "decisions": {
     "0d2cd399b9a119a03b600e3c906bec535f03641b52dd6e089d8956afaee1d350": {
       "kind": "duplicate",
