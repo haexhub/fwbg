@@ -2,6 +2,7 @@
   "cargo",
   "clippy",
   "corepack_22",
+  "lld",
   "nodejs_22",
   "pnpm",
   "rustc",
