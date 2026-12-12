@@ -1,16 +1,17 @@
 {
   "content_hashes": {
     ".envrc": "sha256:9b61a14acb03df29333a20ecdb0b6c1bb95d10add08d56e2d4a4bd6286ec65d6",
+    ".review-state/review_state.py": "sha256:26b2234e57ee5b445c880956079a372cb89db5090cb1b3ef336a301bd8f08137",
     "flake.nix": "sha256:4f6bbf5e92a61f29c015c225b51673d1092dcee24807e63ce1e87b00fa7fc1bc"
   },
-  "generation_id": "g_20261207T145805Z_e3b0",
+  "generation_id": "g_20261212T011525Z_e3b0",
   "molecules": [
     {
       "id": "com.github.haexmas.atoms.ast-grep",
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -18,7 +19,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -26,7 +27,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -34,7 +35,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -42,7 +43,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -50,26 +51,26 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
-      "hook_status": "failed",
+      "hook_status": "skipped",
       "id": "com.github.haexmas.atoms.graphify-first-authoring",
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
-      "hook_status": "ok",
+      "hook_status": "skipped",
       "id": "com.github.haexmas.atoms.nix-devshell-base",
       "paths": [
         ".envrc",
         "flake.nix"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -77,7 +78,7 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -85,7 +86,7 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -93,17 +94,34 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
+      "source": "https://github.com/haexmas/atoms"
+    },
+    {
+      "id": "com.github.haexmas.atoms.review-comment-labels",
+      "paths": [
+        ".spaex/constitution.md"
+      ],
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
+      "source": "https://github.com/haexmas/atoms"
+    },
+    {
+      "id": "com.github.haexmas.atoms.review-discipline",
+      "paths": [
+        ".review-state/review_state.py",
+        ".spaex/constitution.md"
+      ],
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms"
     },
     {
       "id": "com.github.haexmas.atoms.speckit",
       "paths": [],
-      "revision": "8a575d77aaaed9e2cdd09fa13d950a3f20e5c345",
+      "revision": "6454b290fe2f1533f507263c2918ea91a1c64abc",
       "source": "https://github.com/haexmas/atoms",
       "speckit": {
         "cli_version": "1.0.11",
-        "declaration_fingerprint": "sha256:a990b91090d85f49dd8e7ffe94e924b7368414b6935eb4486ef80a6745d23e11",
+        "declaration_fingerprint": "sha256:1a5e28e13e950c51847061193d2ce197bba7a440f83ba7f3e3f5bf0c6762bc38",
         "outcomes": {
           "claude": "installed",
           "codex": "installed"
