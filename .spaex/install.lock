@@ -3,14 +3,14 @@
     ".envrc": "sha256:9b61a14acb03df29333a20ecdb0b6c1bb95d10add08d56e2d4a4bd6286ec65d6",
     "flake.nix": "sha256:4f6bbf5e92a61f29c015c225b51673d1092dcee24807e63ce1e87b00fa7fc1bc"
   },
-  "generation_id": "g_20261215T112252Z_e3b0",
+  "generation_id": "g_20261215T134545Z_e3b0",
   "molecules": [
     {
       "id": "com.github.haexmas.atoms.ast-grep",
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -18,7 +18,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -26,7 +26,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -34,7 +34,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -42,7 +42,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -50,16 +50,16 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
-      "hook_status": "ok",
+      "hook_status": "failed",
       "id": "com.github.haexmas.atoms.graphify-first-authoring",
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -69,7 +69,7 @@
         ".envrc",
         "flake.nix"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -77,7 +77,7 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -85,7 +85,7 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -93,17 +93,17 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms"
     },
     {
       "id": "com.github.haexmas.atoms.speckit",
       "paths": [],
-      "revision": "bfac86cab4c12171e8fbbc6ecc4975e0d97070e6",
+      "revision": "bce961c203de361a0ba1f90050ec62a4cb503cfe",
       "source": "https://github.com/haexmas/atoms",
       "speckit": {
         "cli_version": "1.0.11",
-        "declaration_fingerprint": "sha256:4a01055d2b9f7d1e126fd0ac44aa47a9ca1dd8203d771cf2100579b974391b3f",
+        "declaration_fingerprint": "sha256:cc38998c6f5310ca37aad279c227de48e42516eb5b4a026b4276dda3d6d2a7dc",
         "outcomes": {
           "claude": "installed",
           "codex": "installed"
