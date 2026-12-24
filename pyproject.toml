@@ -138,6 +138,12 @@ python_files = ["test_*.py", "*.test.py", "tests.py"]
 python_functions = ["test_*"]
 addopts = "-v --tb=short --import-mode=importlib"
 
+[tool.ruff]
+# Delivered by spaex, which overwrites them and records their hashes: never reformat.
+extend-exclude = [".code-checks", ".review-state"]
+# CI passes changed files by name; keep them excluded there too.
+force-exclude = true
+
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
 

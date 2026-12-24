@@ -59,6 +59,16 @@ jobs:
           git diff --name-only -z --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- '*.py' \
             | xargs -0 -r ruff format --check --
 
+      - name: Code checks
+        run: python3 .code-checks/check.py
+
+      # Only the commits a pull request into develop adds: older history predates the rule.
+      - name: Commit messages
+        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: python3 .code-checks/check.py --commits "$RANGE"
+
       - name: Run Tests
         run: python -m pytest
 
