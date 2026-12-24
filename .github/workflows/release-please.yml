@@ -82,5 +82,6 @@ jobs:
 
           # Merge commit (NOT squash): keeps main's tip reachable from
           # develop, so the next develop->main PR never shows up as BEHIND.
-          gh pr merge "$PR_NUMBER" --merge --auto || \
+          gh pr merge "$PR_NUMBER" --merge --auto \
+            --subject "chore(release): sync develop with v${NEW_VERSION} (#${PR_NUMBER})" || \
             echo "::warning::Auto-merge enable failed for sync PR #${PR_NUMBER}. PR remains open for manual review."
