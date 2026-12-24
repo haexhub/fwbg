@@ -34,7 +34,7 @@ jobs:
       github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Squash-merge the Dependabot PR
+      - name: Rebase-merge the Dependabot PR
         env:
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           REPO: ${{ github.repository }}
@@ -56,5 +56,5 @@ jobs:
             exit 0
           fi
 
-          echo "Squash-merging PR #$pr ($HEAD_BRANCH)"
-          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
+          echo "Rebase-merging PR #$pr ($HEAD_BRANCH)"
+          gh pr merge "$pr" --repo "$REPO" --rebase --delete-branch
