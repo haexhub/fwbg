@@ -63,8 +63,11 @@ jobs:
         run: python3 .code-checks/check.py
 
       # Only the commits a pull request into develop adds: older history predates the rule.
+      # The release sync PR is skipped for the same reason: it carries main's history.
       - name: Commit messages
-        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'develop' &&
+          !startsWith(github.head_ref, 'sync-')
         env:
           RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
         run: python3 .code-checks/check.py --commits "$RANGE"
