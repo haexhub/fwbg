@@ -21,6 +21,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from fwbg.data.resample import bar_timing
+
 log = logging.getLogger(__name__)
 
 PROFILE_KEY = "spread_profile"
@@ -52,7 +54,10 @@ class SpreadProfile:
     def scaled(self, factor: float) -> SpreadProfile:
         """The profile with every spread multiplied by *factor* (cost-stress runs)."""
         return SpreadProfile(
-            {year: tuple(v * factor for v in values) for year, values in self.hourly.items()},
+            {
+                year: tuple(v * factor for v in values)
+                for year, values in self.hourly.items()
+            },
             {year: value * factor for year, value in self.all_hours.items()},
         )
 
@@ -77,10 +82,14 @@ class SpreadProfile:
                 raise ValueError(f"unsupported time zone {data['timezone']!r}")
             hourly, all_hours = {}, {}
             for year, entry in data["years"].items():
-                values = tuple(np.nan if v is None else float(v) for v in entry["hours"])
+                values = tuple(
+                    np.nan if v is None else float(v) for v in entry["hours"]
+                )
                 overall = float(entry["all"])
                 measured = [v for v in values if not np.isnan(v)]
-                if len(values) != 24 or not all(0 < v < np.inf for v in [overall, *measured]):
+                if len(values) != 24 or not all(
+                    0 < v < np.inf for v in [overall, *measured]
+                ):
                     raise ValueError(f"year {year} needs 24 hours of positive spreads")
                 hourly[int(year)], all_hours[int(year)] = values, overall
         except (KeyError, TypeError, AttributeError) as exc:
@@ -93,11 +102,17 @@ def _local(times: pd.DatetimeIndex) -> pd.DatetimeIndex:
     return utc.tz_convert(PROFILE_TIMEZONE)
 
 
-def measure_spread_profile(times: pd.DatetimeIndex, spreads: np.ndarray) -> SpreadProfile | None:
+def measure_spread_profile(
+    times: pd.DatetimeIndex, spreads: np.ndarray
+) -> SpreadProfile | None:
     """Profile of the spreads quoted at *times*; None without a positive spread."""
     local = _local(times)
     frame = pd.DataFrame(
-        {"year": local.year, "hour": local.hour, "spread": np.asarray(spreads, dtype=np.float64)}
+        {
+            "year": local.year,
+            "hour": local.hour,
+            "spread": np.asarray(spreads, dtype=np.float64),
+        }
     )
     frame = frame[np.isfinite(frame["spread"]) & (frame["spread"] > 0)]
     if frame.empty:
@@ -130,9 +145,15 @@ def opening_spread_profile(
 
 
 def load_spread_profile(csv_path: str | Path) -> SpreadProfile | None:
-    """The profile stored beside *csv_path*; None when there is none or it is unreadable."""
+    """The profile stored beside *csv_path*; None when there is none or it is unusable.
+
+    A report older than the data file describes a file that was replaced since.
+    """
     path = Path(csv_path).with_suffix(".quality.json")
     try:
+        if path.stat().st_mtime < Path(csv_path).stat().st_mtime:
+            log.warning("%s: older than its data file, using the fixed spread", path)
+            return None
         data = json.loads(path.read_text())
         stored = data.get(PROFILE_KEY)
         return SpreadProfile.from_dict(stored) if stored else None
@@ -143,15 +164,20 @@ def load_spread_profile(csv_path: str | Path) -> SpreadProfile | None:
         return None
 
 
-def entry_spreads(ctx: Any, df: pd.DataFrame) -> np.ndarray:
+def entry_spreads(ctx: Any, df: pd.DataFrame, entry_delay: int = 1) -> np.ndarray:
     """Spread charged to a trade signalled at each bar of *df*.
 
-    The fill is at the next bar's open, or at the signal bar's close, which is the
-    same moment; the last bar has no successor and uses its own time. Without a
+    With ``entry_delay=1`` the fill is at the next bar's open; the last bar has no
+    successor and uses its own time. With 0 it is the last moment of the signal bar,
+    which can lie long before the next bar (weekend, session break). Without a
     measured profile every bar gets ``ctx.spread``.
     """
     profile = getattr(ctx, "spread_profile", None)
     if not isinstance(profile, SpreadProfile) or len(df) == 0:
         return np.full(len(df), float(ctx.spread))
-    fills = df.index[1:].append(df.index[-1:])
+    if entry_delay == 0:
+        length, _ = bar_timing(df)
+        fills = df.index + (length - pd.Timedelta(1, "ns")) if length else df.index
+    else:
+        fills = df.index[1:].append(df.index[-1:])
     return profile.lookup(fills, ctx.spread)

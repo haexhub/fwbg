@@ -66,10 +66,10 @@ class FixedExitStrategy(BaseExitStrategy):
         n = len(df)
         tp_distances = np.full(n, ctx.spread * tp)
         sl_distances = np.full(n, ctx.spread * sl)
-        spreads = entry_spreads(ctx, df)
         max_bars = ctx.max_trade_bars if ctx.max_trade_bars else len(df)
         timeout_val = timeout_bars if timeout_bars else 0
         entry_delay = resolve_entry_delay(ctx.exit_params)
+        spreads = entry_spreads(ctx, df, entry_delay)
 
         # === ENTRY MODIFIER DISPATCH ===
         entry_modifier_name = getattr(ctx, "entry_modifier", None)

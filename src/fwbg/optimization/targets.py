@@ -288,7 +288,6 @@ def simulate_trades(
         else np.full(len(df), 7, dtype=np.int8)
     )
     timestamps = df.index.values
-    spreads = entry_spreads(ctx, df)
     has_rv = "vol_rv_20" in df.columns
     rv_values = df["vol_rv_20"].values if has_rv else None
 
@@ -316,6 +315,7 @@ def simulate_trades(
     # Entry delay: 0 = entry at signal bar close (breakout stop-orders),
     # 1 = entry at next bar open (default, no look-ahead).
     entry_delay = resolve_entry_delay(exit_params)
+    spreads = entry_spreads(ctx, df, entry_delay)
 
     # Breakeven/trailing: same source as the training labels.
     breakeven_trigger, trail_atr_mult, trail_pips = resolve_trailing_params(

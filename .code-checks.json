@@ -16,7 +16,6 @@
       "src/fwbg/cli/main.py": 1228,
       "src/fwbg/core/config.py": 742,
       "src/fwbg/core/data_sources.py": 947,
-      "src/fwbg/data/dukascopy.py": 501,
       "src/fwbg/optimization/grid_search.py": 926,
       "src/fwbg/optimization/nested_cv.py": 1295,
       "src/fwbg/optimization/process.py": 1537,
@@ -57,7 +56,7 @@
       "tests/test_data_loading.py": 662,
       "tests/test_metrics.py": 535,
       "tests/test_no_bias_in_system.py": 530,
-      "tests/test_numba_simulation.py": 646,
+      "tests/test_numba_simulation.py": 518,
       "tests/test_registry.py": 540,
       "tests/test_validation.py": 947
     },

@@ -10,6 +10,7 @@ Exit-Strategie (z.B. atr_based) mit zusätzlicher Logik erweitern:
 Sie werden in der Pipeline-Konfiguration optional angegeben und können
 so unabhängig von der Basis-Exit-Strategie getestet werden.
 """
+
 from abc import ABC, abstractmethod
 from typing import Tuple
 

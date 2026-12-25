@@ -1,7 +1,9 @@
 """Globale Test-Fixtures."""
+
 import glob
 import os
 
+import numpy as np
 import pytest
 
 
@@ -59,3 +61,27 @@ def git_env(tmp_path_factory, monkeypatch):
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{role}_NAME", "fwbg tests")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "tests@fwbg.invalid")
+
+
+@pytest.fixture
+def simple_uptrend():
+    """Einfacher Aufwärtstrend - Long sollte gewinnen."""
+    n = 100
+    base = 1.1000
+    opens = np.array([base + i * 0.0001 for i in range(n)])
+    closes = opens + 0.0001
+    highs = closes + 0.0001
+    lows = opens - 0.0001
+    return opens, closes, highs, lows
+
+
+@pytest.fixture
+def simple_downtrend():
+    """Einfacher Abwärtstrend - Short sollte gewinnen."""
+    n = 100
+    base = 1.1000
+    opens = np.array([base - i * 0.0001 for i in range(n)])
+    closes = opens - 0.0001
+    highs = opens + 0.0001
+    lows = closes - 0.0001
+    return opens, closes, highs, lows

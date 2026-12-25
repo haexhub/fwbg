@@ -56,7 +56,7 @@ class SignalExitStrategy(BaseExitStrategy):
         if entry_delay == 1:
             valid_entry[-1:] = False
             entries[:-1] = df["O"].values.astype(np.float64)[1:]
-        cost = entry_spreads(ctx, df) * 1.5
+        cost = entry_spreads(ctx, df, entry_delay) * 1.5
         n = len(df)
         results = []
         for direction, param in (

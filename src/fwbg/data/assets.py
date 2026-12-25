@@ -3,6 +3,7 @@ AssetConfig - Konfiguration für einzelne Trading-Assets.
 
 Enthält Asset-spezifische Parameter wie Spread, Point-Value, Währungen etc.
 """
+
 import json
 import threading
 from dataclasses import dataclass, replace
@@ -116,6 +117,7 @@ def list_asset_spreads() -> List[dict]:
 @dataclass
 class AssetConfig:
     """Konfiguration für ein einzelnes Asset."""
+
     symbol: str
     asset_class: str  # FOREX, INDEX, COMMODITY, CRYPTO
     point: float  # Kleinste Preiseinheit
@@ -150,6 +152,7 @@ class AssetRegistry:
 
     Singleton-Pattern für globalen Zugriff auf Asset-Konfigurationen.
     """
+
     _instance: Optional["AssetRegistry"] = None
     _assets: Dict[str, AssetConfig]
 
@@ -157,40 +160,185 @@ class AssetRegistry:
     # Spreads from IG Demo Account (Jan 2026)
     DEFAULT_ASSETS = {
         # FOREX - Majors
-        "EURUSD": {"class": "FOREX", "point": 0.0001, "spread": 0.00018, "currency": ["EUR", "USD"]},   # 1.8 pips
-        "GBPUSD": {"class": "FOREX", "point": 0.0001, "spread": 0.00058, "currency": ["GBP", "USD"]},   # 5.8 pips
-        "USDJPY": {"class": "FOREX", "point": 0.01, "spread": 0.060, "currency": ["USD", "JPY"]},       # 6.0 pips
-        "USDCHF": {"class": "FOREX", "point": 0.0001, "spread": 0.00029, "currency": ["USD", "CHF"]},   # 2.9 pips
-        "USDCAD": {"class": "FOREX", "point": 0.0001, "spread": 0.00035, "currency": ["USD", "CAD"]},   # 3.5 pips
-        "AUDUSD": {"class": "FOREX", "point": 0.0001, "spread": 0.00030, "currency": ["AUD", "USD"]},   # 3.0 pips
-        "NZDUSD": {"class": "FOREX", "point": 0.0001, "spread": 0.00093, "currency": ["NZD", "USD"]},   # 9.3 pips
+        "EURUSD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00018,
+            "currency": ["EUR", "USD"],
+        },  # 1.8 pips
+        "GBPUSD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00058,
+            "currency": ["GBP", "USD"],
+        },  # 5.8 pips
+        "USDJPY": {
+            "class": "FOREX",
+            "point": 0.01,
+            "spread": 0.060,
+            "currency": ["USD", "JPY"],
+        },  # 6.0 pips
+        "USDCHF": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00029,
+            "currency": ["USD", "CHF"],
+        },  # 2.9 pips
+        "USDCAD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00035,
+            "currency": ["USD", "CAD"],
+        },  # 3.5 pips
+        "AUDUSD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00030,
+            "currency": ["AUD", "USD"],
+        },  # 3.0 pips
+        "NZDUSD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00093,
+            "currency": ["NZD", "USD"],
+        },  # 9.3 pips
         # FOREX - Crosses
-        "EURGBP": {"class": "FOREX", "point": 0.0001, "spread": 0.00040, "currency": ["EUR", "GBP"]},   # 4.0 pips
-        "EURCAD": {"class": "FOREX", "point": 0.0001, "spread": 0.00117, "currency": ["EUR", "CAD"]},   # 11.7 pips
-        "EURCHF": {"class": "FOREX", "point": 0.0001, "spread": 0.00030, "currency": ["EUR", "CHF"]},   # 3.0 pips
-        "EURNZD": {"class": "FOREX", "point": 0.0001, "spread": 0.00180, "currency": ["EUR", "NZD"]},   # 18.0 pips
+        "EURGBP": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00040,
+            "currency": ["EUR", "GBP"],
+        },  # 4.0 pips
+        "EURCAD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00117,
+            "currency": ["EUR", "CAD"],
+        },  # 11.7 pips
+        "EURCHF": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00030,
+            "currency": ["EUR", "CHF"],
+        },  # 3.0 pips
+        "EURNZD": {
+            "class": "FOREX",
+            "point": 0.0001,
+            "spread": 0.00180,
+            "currency": ["EUR", "NZD"],
+        },  # 18.0 pips
         # Indices
-        "DAX": {"class": "INDEX", "point": 1.0, "spread": 7.0, "currency": ["EUR"]},                    # 7.0 points
-        "DOW30": {"class": "INDEX", "point": 1.0, "spread": 4.8, "currency": ["USD"]},                  # 4.8 points
-        "SPX500": {"class": "INDEX", "point": 0.1, "spread": 0.6, "currency": ["USD"]},                 # 0.6 points
-        "NAS100": {"class": "INDEX", "point": 0.1, "spread": 2.0, "currency": ["USD"]},                 # 2.0 points
-        "FTSE100": {"class": "INDEX", "point": 1.0, "spread": 4.0, "currency": ["GBP"]},                # 4.0 points
-        "EU50":   {"class": "INDEX", "point": 1.0, "spread": 3.0, "currency": ["EUR"]},                 # 3.0 points
-        "CAC40":  {"class": "INDEX", "point": 1.0, "spread": 2.0, "currency": ["EUR"]},                 # 2.0 points
-        "JP225":  {"class": "INDEX", "point": 1.0, "spread": 20.0, "currency": ["JPY"]},                # 20.0 points
-        "ASX200": {"class": "INDEX", "point": 1.0, "spread": 2.0, "currency": ["AUD"]},                 # 2.0 points
-        "HK50":   {"class": "INDEX", "point": 1.0, "spread": 8.0, "currency": ["HKD"]},                 # 8.0 points
+        "DAX": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 7.0,
+            "currency": ["EUR"],
+        },  # 7.0 points
+        "DOW30": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 4.8,
+            "currency": ["USD"],
+        },  # 4.8 points
+        "SPX500": {
+            "class": "INDEX",
+            "point": 0.1,
+            "spread": 0.6,
+            "currency": ["USD"],
+        },  # 0.6 points
+        "NAS100": {
+            "class": "INDEX",
+            "point": 0.1,
+            "spread": 2.0,
+            "currency": ["USD"],
+        },  # 2.0 points
+        "FTSE100": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 4.0,
+            "currency": ["GBP"],
+        },  # 4.0 points
+        "EU50": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 3.0,
+            "currency": ["EUR"],
+        },  # 3.0 points
+        "CAC40": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 2.0,
+            "currency": ["EUR"],
+        },  # 2.0 points
+        "JP225": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 20.0,
+            "currency": ["JPY"],
+        },  # 20.0 points
+        "ASX200": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 2.0,
+            "currency": ["AUD"],
+        },  # 2.0 points
+        "HK50": {
+            "class": "INDEX",
+            "point": 1.0,
+            "spread": 8.0,
+            "currency": ["HKD"],
+        },  # 8.0 points
         # Commodities
-        "XAUUSD": {"class": "COMMODITY", "point": 0.1, "spread": 0.60, "currency": ["USD"]},            # 0.60 USD
-        "GOLD": {"class": "COMMODITY", "point": 0.1, "spread": 0.60, "currency": ["USD"]},              # 0.60 USD
-        "XAGUSD": {"class": "COMMODITY", "point": 0.01, "spread": 0.040, "currency": ["USD"]},          # 0.04 USD
-        "SILVER": {"class": "COMMODITY", "point": 0.01, "spread": 0.040, "currency": ["USD"]},          # 0.04 USD
-        "BRENT": {"class": "COMMODITY", "point": 0.01, "spread": 0.078, "currency": ["USD"]},           # 7.8 cents
+        "XAUUSD": {
+            "class": "COMMODITY",
+            "point": 0.1,
+            "spread": 0.60,
+            "currency": ["USD"],
+        },  # 0.60 USD
+        "GOLD": {
+            "class": "COMMODITY",
+            "point": 0.1,
+            "spread": 0.60,
+            "currency": ["USD"],
+        },  # 0.60 USD
+        "XAGUSD": {
+            "class": "COMMODITY",
+            "point": 0.01,
+            "spread": 0.040,
+            "currency": ["USD"],
+        },  # 0.04 USD
+        "SILVER": {
+            "class": "COMMODITY",
+            "point": 0.01,
+            "spread": 0.040,
+            "currency": ["USD"],
+        },  # 0.04 USD
+        "BRENT": {
+            "class": "COMMODITY",
+            "point": 0.01,
+            "spread": 0.078,
+            "currency": ["USD"],
+        },  # 7.8 cents
         # Crypto
-        "BTCUSD": {"class": "CRYPTO", "point": 1.0, "spread": 581.0, "currency": ["USD"]},              # 581 USD
-        "ETHUSD": {"class": "CRYPTO", "point": 0.1, "spread": 4.0, "currency": ["USD"]},                # 4.0 USD
+        "BTCUSD": {
+            "class": "CRYPTO",
+            "point": 1.0,
+            "spread": 581.0,
+            "currency": ["USD"],
+        },  # 581 USD
+        "ETHUSD": {
+            "class": "CRYPTO",
+            "point": 0.1,
+            "spread": 4.0,
+            "currency": ["USD"],
+        },  # 4.0 USD
         # Test
-        "TESTUSD": {"class": "TEST", "point": 0.0001, "spread": 0.00018, "currency": ["USD"]},
+        "TESTUSD": {
+            "class": "TEST",
+            "point": 0.0001,
+            "spread": 0.00018,
+            "currency": ["USD"],
+        },
     }
 
     _instance_lock = threading.Lock()
@@ -261,5 +409,9 @@ def with_spread_profile(asset: AssetConfig, csv_path: str | Path) -> AssetConfig
     """*asset* with the spreads measured for its data file; a manual spread wins."""
     if not load_asset_overrides().get(asset.symbol, {}).get("manual"):
         asset = replace(asset, spread_profile=load_spread_profile(csv_path))
-    log(1, f"Spread model: {asset.spread_model} (fixed value {asset.spread:g})", asset.symbol)
+    log(
+        1,
+        f"Spread model: {asset.spread_model} (fixed value {asset.spread:g})",
+        asset.symbol,
+    )
     return asset

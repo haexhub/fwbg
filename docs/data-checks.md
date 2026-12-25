@@ -107,8 +107,8 @@ a different spread. An hour with fewer than 20 bars in a year uses that year's
 median; a year without a measurement uses the fixed spread.
 
 The fixed spread (90th percentile over all hours) is still charged when the file has
-no profile: files downloaded before profiles existed, session bars and other CSV
-sources. Download the file again to get one. A manual spread set in the asset
+no profile or was replaced after its report was written: files downloaded before
+profiles existed, session bars and other CSV sources. Download the file again to get one. A manual spread set in the asset
 settings always wins over the profile. `cost_multiplier` scales both.
 
 Distances given in pips (`min_sl_pips`, `min_tp_pips`, `trail_pips`, the `fixed`

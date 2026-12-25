@@ -1,6 +1,7 @@
 """Spread profile: measured per year and New York hour, stored beside the data file."""
 
 import json
+import os
 from dataclasses import replace
 
 import numpy as np
@@ -31,12 +32,15 @@ def _profile():
 
 
 def _write_report(csv_path, profile):
+    csv_path.touch()
     path = csv_path.with_suffix(".quality.json")
     path.write_text(json.dumps({PROFILE_KEY: profile.to_dict()}))
 
 
 def test_hours_follow_new_york_daylight_saving():
-    times = pd.DatetimeIndex(["2024-01-10 15:00", "2024-07-10 14:00", "2024-07-10 15:00"])
+    times = pd.DatetimeIndex(
+        ["2024-01-10 15:00", "2024-07-10 14:00", "2024-07-10 15:00"]
+    )
     assert _profile().lookup(times, FALLBACK).tolist() == [1.0, 1.0, 4.0]
 
 
@@ -74,7 +78,9 @@ def test_profile_survives_json_and_scales():
     profile = SpreadProfile.from_dict(json.loads(json.dumps(_profile().to_dict())))
     expected = _profile().lookup(times, FALLBACK)
     assert profile.lookup(times, FALLBACK).tolist() == expected.tolist()
-    assert profile.scaled(2.0).lookup(times, FALLBACK).tolist() == (2 * expected).tolist()
+    assert (
+        profile.scaled(2.0).lookup(times, FALLBACK).tolist() == (2 * expected).tolist()
+    )
 
 
 @pytest.mark.parametrize(
@@ -83,7 +89,9 @@ def test_profile_survives_json_and_scales():
         "{broken",
         "[]",
         json.dumps({PROFILE_KEY: {"timezone": "UTC", "years": {}}}),
-        json.dumps({PROFILE_KEY: {"timezone": "America/New_York", "years": {"2024": {}}}}),
+        json.dumps(
+            {PROFILE_KEY: {"timezone": "America/New_York", "years": {"2024": {}}}}
+        ),
         json.dumps(
             {
                 PROFILE_KEY: {
@@ -95,6 +103,7 @@ def test_profile_survives_json_and_scales():
     ],
 )
 def test_an_unusable_report_is_ignored_with_a_warning(tmp_path, caplog, content):
+    (tmp_path / "X_HOUR_1.csv").touch()
     (tmp_path / "X_HOUR_1.quality.json").write_text(content)
     assert load_spread_profile(tmp_path / "X_HOUR_1.csv") is None
     assert "spread profile ignored" in caplog.text
@@ -102,10 +111,21 @@ def test_an_unusable_report_is_ignored_with_a_warning(tmp_path, caplog, content)
 
 def test_a_missing_report_or_profile_means_no_profile(tmp_path, caplog):
     csv_path = tmp_path / "X_HOUR_1.csv"
+    csv_path.touch()
     assert load_spread_profile(csv_path) is None
     csv_path.with_suffix(".quality.json").write_text('{"spread_p90": 1.0}')
     assert load_spread_profile(csv_path) is None
     assert not caplog.text
+
+
+def test_a_replaced_data_file_drops_the_old_profile(tmp_path, caplog):
+    csv_path = tmp_path / "X_HOUR_1.csv"
+    _write_report(csv_path, _profile())
+    assert load_spread_profile(csv_path) is not None
+    report_time = csv_path.with_suffix(".quality.json").stat().st_mtime
+    os.utime(csv_path, (report_time + 5, report_time + 5))
+    assert load_spread_profile(csv_path) is None
+    assert "older than its data file" in caplog.text
 
 
 def test_a_manual_spread_wins_over_the_profile(tmp_path, monkeypatch):
@@ -113,7 +133,9 @@ def test_a_manual_spread_wins_over_the_profile(tmp_path, monkeypatch):
     _write_report(csv_path, _profile())
     asset = assets.AssetConfig("X", "INDEX", 0.1, FALLBACK, [])
 
-    monkeypatch.setattr(assets, "load_asset_overrides", lambda: {"X": {"measured": 3.0}})
+    monkeypatch.setattr(
+        assets, "load_asset_overrides", lambda: {"X": {"measured": 3.0}}
+    )
     with_profile = assets.with_spread_profile(asset, csv_path)
     assert with_profile.spread_profile.all_hours == {2024: 4.0}
     assert replace(with_profile, spread_profile=None) == asset
@@ -132,7 +154,9 @@ def test_download_stores_the_opening_spread_of_traded_bars(tmp_path, monkeypatch
 
     def fake_fetch(instrument, interval, side, start, end, on_frac):
         ask = side == dukascopy.OFFER_SIDE_ASK
-        frame = pd.DataFrame({"open": 1.1, "high": 2.0, "low": 1.0, "close": 1.1}, index=times)
+        frame = pd.DataFrame(
+            {"open": 1.1, "high": 2.0, "low": 1.0, "close": 1.1}, index=times
+        )
         if ask:
             frame["open"] += opening_gap
             frame["high"] += 1.0
@@ -142,7 +166,11 @@ def test_download_stores_the_opening_spread_of_traded_bars(tmp_path, monkeypatch
     monkeypatch.setattr(dk, "_fetch_with_progress", fake_fetch)
     monkeypatch.setattr(assets, "save_asset_spread", lambda *a, **k: None)
     result = dk.download(
-        tmp_path, ["EURUSD"], "HOUR_1", times[0].to_pydatetime(), times[-1].to_pydatetime()
+        tmp_path,
+        ["EURUSD"],
+        "HOUR_1",
+        times[0].to_pydatetime(),
+        times[-1].to_pydatetime(),
     )[0]
 
     profile = load_spread_profile(tmp_path / result["file"])

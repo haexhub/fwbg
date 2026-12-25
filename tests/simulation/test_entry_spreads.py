@@ -24,14 +24,25 @@ def _profile():
 
 def _ctx(profile, **fields):
     return SimulationContext(
-        symbol="TEST", asset_class="index", spread=FLAT, point=0.1, spread_profile=profile, **fields
+        symbol="TEST",
+        asset_class="index",
+        spread=FLAT,
+        point=0.1,
+        spread_profile=profile,
+        **fields,
     )
 
 
 def _frame(n=48):
     """A steady rise of 1 per hour from 00:00 UTC in January (19:00 New York)."""
     closes = 100.0 + np.arange(n, dtype=float)
-    frame = {"O": closes - 1.0, "H": closes + 0.1, "L": closes - 1.1, "C": closes, "_atr": 1.0}
+    frame = {
+        "O": closes - 1.0,
+        "H": closes + 0.1,
+        "L": closes - 1.1,
+        "C": closes,
+        "_atr": 1.0,
+    }
     return pd.DataFrame(frame, index=pd.date_range("2024-01-09", periods=n, freq="h"))
 
 
@@ -40,6 +51,27 @@ def test_the_fill_bar_decides_and_the_last_bar_uses_its_own_time():
     spreads = entry_spreads(_ctx(_profile()), df)
     assert np.flatnonzero(spreads == CHEAP).tolist() == [14, 15]
     assert (np.delete(spreads, [14, 15]) == DEAR).all()
+
+
+def test_a_close_entry_before_a_gap_pays_the_spread_of_its_own_bar():
+    # The bar from 10:00 to 11:00 New York is followed by a break until 13:00.
+    df = _frame(24).drop(pd.date_range("2024-01-09 16:00", periods=2, freq="h"))
+    spreads = entry_spreads(_ctx(_profile()), df, entry_delay=0)
+    assert df.index[spreads == CHEAP].tolist() == [pd.Timestamp("2024-01-09 15:00")]
+
+
+def test_a_close_entry_on_a_long_bar_uses_the_hour_it_ends_in():
+    df = _frame(24).iloc[::4]  # 12:00-16:00 UTC ends just before 11:00 New York
+    spreads = entry_spreads(_ctx(_profile()), df, entry_delay=0)
+    assert df.index[spreads == CHEAP].tolist() == [pd.Timestamp("2024-01-09 12:00")]
+
+
+@pytest.mark.parametrize(("entry_delay", "winners"), [(1, [14, 38]), (0, [15, 39])])
+def test_labels_follow_the_entry_mode(entry_delay, winners):
+    ctx = _ctx(_profile(), exit_params={"entry_delay": entry_delay})
+    params = GridParams(tp_value=3.0, sl_value=3.0)
+    longs, _ = get_exit_strategy("fixed")().compute_targets(_frame(), ctx, params)
+    assert np.flatnonzero(longs == 1.0).tolist() == winners
 
 
 def test_without_a_profile_every_bar_pays_the_fixed_spread():
