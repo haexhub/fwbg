@@ -353,7 +353,7 @@ def _scan(
         if find_tests is not None and not _is_test_file(path, test_files):
             match = find_tests(data)
             if match:
-                inline_tests[path] = data.count(b"\n", 0, match.start()) + 1
+                inline_tests[path] = match.string.count(b"\n", 0, match.start()) + 1
     return oversized, inline_tests
 
 

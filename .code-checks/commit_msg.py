@@ -54,7 +54,8 @@ def _git_setting(root: Path | None, *keys: str) -> str | None:
         result = subprocess.run(
             ["git", "config", "--get", key], cwd=root, capture_output=True, text=True, check=False
         )
-        value = result.stdout.strip() if result.returncode == 0 else ""
+        # Only the newline goes: a comment string may end in a space, as in "# ".
+        value = result.stdout.removesuffix("\n") if result.returncode == 0 else ""
         if value:
             return value
     return None
@@ -73,6 +74,20 @@ def git_cleanup(root: Path | None) -> dict:
         # Git sets this for its hooks when no editor is used (``-m``, ``-F``).
         "edited": os.environ.get("GIT_EDITOR") != ":",
     }
+
+
+def _auto_comment(message: str) -> str:
+    """The prefix Git picked for ``core.commentChar=auto``, read off its own template.
+
+    The template ends the edited message, or stands above the scissors line of a verbose
+    one. Empty when the message shows neither.
+    """
+    scissors = re.search(rf"(?m)^([#;@!$%^&|:]){re.escape(_SCISSORS)}[ \t]*$", message)
+    if scissors:
+        return scissors[1]
+    lines = message.rstrip().splitlines()
+    last = re.match(r"([#;@!$%^&|:])(?:[ \t]|$)", lines[-1]) if lines else None
+    return last[1] if last else ""
 
 
 def _attribution_findings(message: str) -> list[str]:
@@ -153,16 +168,23 @@ def message_findings(
     verbose commit, and comment lines only in ``strip`` mode. ``--commits`` checks the entire
     stored message, including any diff Git retained.
     """
-    if not edited and cleanup in ("default", "scissors"):
-        cleanup = "whitespace"
-    strip_comments = not stored and cleanup in ("default", "strip")
     scissors_message = message
     below: list[str] = []
     if not stored:
+        comment = comment or (_auto_comment(message) if edited else "")
         # Match the configured prefix exactly; only an unknown prefix uses a wildcard.
         prefix = re.escape(comment) if comment else "."
         scissors = re.compile(rf"(?m)^{prefix}{re.escape(_SCISSORS)}[ \t]*$")
         above, *below = scissors.split(message, maxsplit=1)
+        # ``--edit --verbose`` under ``GIT_EDITOR=:`` looks unedited to the hook. Git's own
+        # explanation lines between the scissors and the diff show that it will cut.
+        if comment and below:
+            verbose = rf"\n(?:{prefix}.*\n)+(?:diff --git |Submodule \S+ )"
+            edited = edited or re.match(verbose, below[0]) is not None
+    if not edited and cleanup in ("default", "scissors"):
+        cleanup = "whitespace"
+    strip_comments = not stored and cleanup in ("default", "strip")
+    if not stored:
         # ``git commit -v``: a patch, or a submodule log with ``diff.submodule=log``.
         verbose_diff = (
             edited
