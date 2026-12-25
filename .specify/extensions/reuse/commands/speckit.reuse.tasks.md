@@ -24,9 +24,9 @@ $ARGUMENTS
    that extends the artifact and covers each caller the entry names, ordered
    before every task that depends on the extension.
 
-3. **Check every "Reused as it is" and "New" entry.** No task may write a
-   second version of a reused artifact; every new one is created in the file the
-   entry names.
+3. **Check for second versions.** No task may write a second implementation of
+   an artifact listed as "Reused as it is" or "Extended". Every "New" one is
+   created in the file its entry names.
 
 4. **Repair `tasks.md`** where a check fails, in its own format, and list what
    changed. When the failure shows that the decision itself is wrong, stop for
