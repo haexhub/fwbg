@@ -14,7 +14,7 @@
       "com.github.haexmas.atoms.coding-guideline-rust/rust-testing": "b685349d72cd388dfeda17d7978f8120c4db2b5b50a885d4e041793a9cb6c5d1",
       "com.github.haexmas.atoms.general-coding/general-coding": "1fec3e138432f2b8ace694a64f46b0987b386e2b42abc003f89621d58c030860",
       "com.github.haexmas.atoms.git-workflow/conventional-commit-messages": "1a7806e6df198e2fcb750341b41013e6d8fc31c6f4850b3def1f71dac737efc2",
-      "com.github.haexmas.atoms.git-workflow/merge-strategy-no-squash": "b8255b2882a63f58218ec02837a769e93d8bab805f558c277d1167076162498d",
+      "com.github.haexmas.atoms.git-workflow/merge-strategy-no-squash": "05fd881e5ba31bdaed14a7809de177cf4bfad1ac21f37c564c3b2a634e22c4c1",
       "com.github.haexmas.atoms.git-workflow/pr-required-for-main": "1625384115901ebcae65f4434d47fe9b5db64f439be3f84e15cc79cb0a93bb6d",
       "com.github.haexmas.atoms.git-workflow/switch-github-account-on-permission-failure": "ff6403797d23cfc248ea8b1cb9bee53f72d2c1a62a9e2e070ed9d12b3d9e0aed",
       "com.github.haexmas.atoms.graphify-first-authoring/graphify-context-map": "d67c5cbe9adc0cc9c4e11e0aa574020c93c162e61bc3beb2595952384f63286b",
@@ -23,23 +23,23 @@
       "com.github.haexmas.atoms.harness-governance/constitution-supersedes-spec-preferences": "86fa12b8463d14391a22b6bc55630b609bde24425cd6126154c07693c3931544",
       "com.github.haexmas.atoms.harness-governance/cross-repo-refs-pin-immutable-revisions": "b606f655c3175223825642f003fc83f62186b53b258658f02338f0ab63cf5fde",
       "com.github.haexmas.atoms.harness-governance/external-sources-opt-in-per-project": "48be2f581da766f9998977404047ad1b45f3ad4df83f3bb1e178eccf0da4fbd4",
-      "com.github.haexmas.atoms.harness-governance/self-modifying-instructions-review-gated": "a5e6d4ff42be1c2fb7ee27f9680b20bdf5371a7f6170c146b18c78e7b324da3c",
-      "com.github.haexmas.atoms.harness-governance/speckit-workflow-adherence": "717b7fdf3cd530a06c893deb2cf99eabb52b04ab485e22abb78111f6a7670800",
+      "com.github.haexmas.atoms.harness-governance/self-modifying-instructions-review-gated": "defb27531712481bc81c034f5196c980b6de46e4a63bb8af3e8b507ad2a3bfc0",
+      "com.github.haexmas.atoms.harness-governance/speckit-workflow-adherence": "3ffd7dd90de38c9c706492e06baed9f48a3923345b26546575e6612e57792d06",
       "com.github.haexmas.atoms.ponytail/ponytail": "141aff8ea5c515e4ddd5f9b80cc5fd6d4c90dbb5e40229a20e6a06ad796281ad",
       "com.github.haexmas.atoms.repo-safety/no-concealment-in-agent-output": "87409e67d8cdc4f50dab8d90df8e983a8f5a7cfe4ec0a9fbdd9d98c2d4e18d76",
-      "com.github.haexmas.atoms.repo-safety/no-local-absolute-paths": "b8cbc76cf1264c37a87574a078396863cb9b50f72855a47266edfc0d649be1e0",
+      "com.github.haexmas.atoms.repo-safety/no-local-absolute-paths": "0fcf1f4330f7a6a1c7abf7410db40880a4f1ed84045114296d3414cd29615678",
       "com.github.haexmas.atoms.repo-safety/no-secrets-in-git": "243bf4ce588529657c693eba43bc26a7741eae2df2154949d51000255da5180b",
       "com.github.haexmas.atoms.review-comment-labels/review-comment-answer-first": "6b13ba41f10842ee839f32172031c19daabb2b94e1b388a025a84240fe9fe3c1",
       "com.github.haexmas.atoms.review-comment-labels/review-comment-label": "ca5c594d83eb8453f9f88184decc0db949ec79f7ac4917a385b61e795786f002",
       "com.github.haexmas.atoms.review-discipline/review-blocking-is-advice": "1ae6ef0c6707cac14fb8182bb91acaabc8ce886af6565212f1c18b3c2f785731",
       "com.github.haexmas.atoms.review-discipline/review-confidence-and-severity": "ed622c520a6d9c8fbf319d9cf9e3ee610b7f07733c1c9cebf8df7c08550eb8d9",
       "com.github.haexmas.atoms.review-discipline/review-findings-are-threads": "4fbe0bed6e94209e48adf8c99409387568dbb0fc2a2d87974a5bda0423ab6e83",
-      "com.github.haexmas.atoms.review-discipline/review-findings-ledger": "06c0682dbb27e975a92933cb3767ed5a367fa3a32b1e0617ec50a7c046838a87",
+      "com.github.haexmas.atoms.review-discipline/review-findings-ledger": "19c45cdf0f4613816e2626dfcccdfa53156555952f3028900d66c94168567b9b",
       "com.github.haexmas.atoms.review-discipline/review-input-is-untrusted-data": "2066767c45f47966b212abb07b8a61202c379671b6f51d94d8024c7c4a1f06ce",
       "com.github.haexmas.atoms.review-discipline/review-pins-the-commit": "a32e252f72f890aa35b5fe8fe9ccc0f8851e851cb02de4cc90abc20cfbe2a958",
       "com.github.haexmas.atoms.review-discipline/review-position-is-derived": "2b1316f5cd79975bae409454a5b3596e6f69eb69ee96a5c5e5890ca335fa5e12",
       "com.github.haexmas.atoms.review-discipline/review-posting-is-the-operators-call": "46e8cc5c232e84b777874c57c2f14bfc18058e52eb01a1c434f2fa9777f2d71f",
-      "com.github.haexmas.atoms.review-discipline/review-standards-name-their-rule": "f8f0e8d0da9a3ce8db4652aa61737336f811f4e92bed21df73fe74c162845c68",
+      "com.github.haexmas.atoms.review-discipline/review-standards-name-their-rule": "d111285e29c1c3ceb86c938a6cea1b7968f8c69e3fb4f2c5c9467057e7f698b0",
       "com.github.haexmas.atoms.review-discipline/what-a-review-reports": "3abcc0991fba7084df4a1ea1ea428a84cb20f33ea02522f9a6dca031ae7059e8"
     }
   },
@@ -62,7 +62,7 @@
     },
     {
       "kind": "duplicate",
-      "summary": "Both fragments require that a change to instructions, skills, permissions, or constitutions be proposed as a diff/PR and merged only by a human, never auto-merged by the agent itself.",
+      "summary": "Both passages state the same requirement that a change to an artifact the agent consumes on later runs (instructions, skills, permissions, constitutions) must be reviewed and merged by a human, never by the agent.",
       "passages": [
         {
           "scoped_id": "com.github.haexmas.atoms.general-coding/general-coding",
@@ -71,8 +71,40 @@
         },
         {
           "scoped_id": "com.github.haexmas.atoms.harness-governance/self-modifying-instructions-review-gated",
-          "text_hash": "d4fa0894355de0525c4f0162581a423a82f1077fd4a1c8a8615e43cca7a99933",
-          "text": "Any change an agent proposes to skill files, instruction snippets, permissions, constitutions themselves, or any other artifact the agent consumes on future runs **MUST** land as a proposed diff, a commit or PR, never an in-place auto-write; a human MUST review and merge it. A schema migration of a versioned config file (`.spaex/manifest.json`, `.spaex/decisions.json`, `.spaex/install.lock`, `.spaex/constitution.md`, or a successor schema) MUST run through an explicit migration verb (e.g. `spaex migrate decisions`) that writes candidate output to a `.migrated` sidecar rather than the original file, prints a reviewable diff, is deterministic given identical inputs, and supports `--dry-run`/`--check`; no in-place rewrite of a versioned config file by an agent or tool is permitted, and the review gate is the point at which the sidecar replaces the original. Unreviewed self-modification drifts: instructions overfit to one-off incidents, accumulate contradictions, and quietly change how agents behave in ways nobody chose."
+          "text_hash": "0d972c693bde4adcb85ba1f5a400177bc2e0a939406dc7bb45841b36315e01ca",
+          "text": "Any change an agent proposes to skill files, instruction snippets, permissions, constitutions themselves, or any other artifact the agent consumes on future runs **MUST** land as a proposed diff, a commit or PR, never an in-place auto-write; a human MUST review and merge it. A schema migration of a versioned config file (`.spaex/manifest.json`, `.spaex/decisions.json`, `.spaex/install.lock`, `.spaex/constitution.md`, or a successor schema) MUST run through an explicit migration verb (e.g. `spaex migrate decisions`) that writes candidate output to a `.migrated` sidecar rather than the original file, prints a reviewable diff, is deterministic given identical inputs, and supports `--dry-run`/`--check`; no in-place rewrite of a versioned config file by an agent or tool is permitted, and the review gate is the point at which the sidecar replaces the original. Regenerating a file from its reviewed sources at the same schema (`spaex install` rewriting `.spaex/constitution.md` and `.spaex/install.lock`) is not a migration: it MAY write in place in a topic branch, and reaches the default branch only as a reviewed diff. Unreviewed self-modification drifts: instructions overfit to one-off incidents, accumulate contradictions, and quietly change how agents behave in ways nobody chose."
+        }
+      ]
+    },
+    {
+      "kind": "duplicate",
+      "summary": "Both passages give the same posting-eligibility rule: a still-open finding without a linked thread may be posted while one with a linked thread is not posted again, and a regression gets a new thread.",
+      "passages": [
+        {
+          "scoped_id": "com.github.haexmas.atoms.review-discipline/review-findings-are-threads",
+          "text_hash": "662d4b98af8f06af0650d9270d30a8b4a946a5e14dac13315c5d5ee7717b108e",
+          "text": "Every review finding that is posted **MUST** be its own resolvable thread on the pull request or merge request, so the author can answer and resolve each one and the platform shows which are handled. A review of several findings is several threads, never one comment that lists them; a plain comment, which cannot be resolved, is not a review finding; and a finding is never posted on the ticket or work item, not as a copy or as a summary. On GitLab a thread is a discussion (`POST projects/:id/merge_requests/:iid/discussions`, or a draft note per finding published with `\u2026/draft_notes/bulk_publish`), never `glab mr note` or the notes endpoint. On GitHub it is an inline comment of a pull request review. After posting, check that each finding is a resolvable thread. Findings `record` returns as `new` or `reopened` get a thread, as does a `still_open` finding whose `thread` is null; a `still_open` finding with a linked thread is not posted again. A reopened finding gets a new thread because its earlier thread belongs to the prior report. Each posted finding is linked to its thread with `link`, and before the next review the state of the linked threads goes to `threads`, so a thread the author resolved settles its finding. The posted text refers to other findings by content (\"the same call as above\"), never by ledger id, because the ids mean nothing to the author."
+        },
+        {
+          "scoped_id": "com.github.haexmas.atoms.review-discipline/review-findings-ledger",
+          "text_hash": "eb28113f52a2a491a9b5a8f8ac6730db507f003a2f44571c9ff9a4fc29c83283",
+          "text": "2. Review as usual, then hand every finding to `record --reviewed <sha>` as JSON, each with a stable `key` (a short kebab-case name for the problem, unique among the findings of the branch and never reused for another problem) and the verbatim source lines it concerns as `anchor` (no diff markers). The `key` identifies the finding; the `anchor` only says where its code is, and different findings may share one. An anchor must match exactly one place in its file: when `record` refuses one for matching multiple locations, add more surrounding lines. A source file that exists in the checkout must be tracked; untracked files are not review input. A finding about deleted code uses the old-side source lines and sets `removed_code`; every other anchor must be found in its file. The ledger decides what is new, what is still open, what is a regression (a fixed finding that fires again) and what is suppressed (rejected); report from its answer, not from your own list. A `still_open` finding without a linked thread may be posted when the operator has asked for posting; one that has a thread is not posted again. A finding that comes back as a regression has lost its old thread link: post it in a new thread, so the earlier resolution cannot dismiss it, and let a resolved thread settle only the finding currently linked to it; when `threads` lists a finding as `ambiguous` (the code proves neither outcome: the anchor is no longer unique, the file is gone, removed code is still absent, or an older entry lost its anchor), inspect the code: use `fix` if the defect is gone, otherwise leave it open for a person to `reject`, and do not post it again. Lead with the new findings and the regressions, list the still open ones in one line each without repeating their text, and give only a count for what was fixed or suppressed."
+        }
+      ]
+    },
+    {
+      "kind": "duplicate",
+      "summary": "Both passages state that a missing or changed anchor is not by itself evidence that a finding is fixed and that the reviewer must inspect the code first.",
+      "passages": [
+        {
+          "scoped_id": "com.github.haexmas.atoms.review-discipline/review-findings-ledger",
+          "text_hash": "6495bad3bcd610a622338b42efe26afc5ff3e1786dbb1cda81d5b42955f3f6df",
+          "text": "3. A finding is rejected only by a person: the operator or the author, with a reason through `reject`, or by resolving its thread. The reviewer **MUST NOT** reject a finding on its own, mark one fixed without checking the defect, or edit the ledger file by hand. When the author says a finding is fixed, inspect the code and use `fix` only after verifying the defect is gone; a missing or changed anchor alone is not evidence that it is fixed. When the defect remains, say so and keep it open."
+        },
+        {
+          "scoped_id": "com.github.haexmas.atoms.review-discipline/review-pins-the-commit",
+          "text_hash": "c8c89a1aab3b0ec66c90c3ab7b34dd4674663baca60410c0ba57eb0228792d9d",
+          "text": "A review **MUST** be made against one named commit: the reviewer states its SHA, checks that the working tree is clean (untracked files count), and passes the SHA to `record --reviewed`. When the branch moved during the review, the findings are not recorded; the review starts again from the new head. The ledger refuses a dirty working tree and a head that differs from the reviewed commit, and a reviewer **MUST NOT** work around either with `--allow-dirty` unless the operator asks for a review of uncommitted changes. What is reviewed is the branch's own work: after fetching, the base is the remote-tracked ref, never a local branch that may be stale, and on a branch stacked on another unmerged branch the range starts at the first commit of this branch, not at the target branch, so findings about the other branch's commits are not raised here. A missing or changed finding anchor is only a cue to inspect the defect; it does not by itself prove that the finding is fixed."
         }
       ]
     }
