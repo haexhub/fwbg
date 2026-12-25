@@ -53,8 +53,8 @@ class BaseExitModifier(ABC):
         atr_values: np.ndarray,
         tp_mult: float,
         sl_mult: float,
-        spread: float,
-        slippage: float,
+        spread: float | np.ndarray,
+        slippage: float | np.ndarray,
         min_tp_distance: float,
         min_sl_distance: float,
         max_bars: int,
@@ -73,8 +73,8 @@ class BaseExitModifier(ABC):
             atr_values:       ATR-Werte pro Bar
             tp_mult:          TP ATR-Multiplikator
             sl_mult:          SL ATR-Multiplikator
-            spread:           Spread in Preiseinheiten
-            slippage:         Slippage in Preiseinheiten
+            spread:           Spread in Preiseinheiten, ein Wert oder einer je Signal-Bar
+            slippage:         Slippage in Preiseinheiten, wie spread
             min_tp_distance:  Mindest-TP-Distanz
             min_sl_distance:  Mindest-SL-Distanz
             max_bars:         Maximale Trade-Laufzeit

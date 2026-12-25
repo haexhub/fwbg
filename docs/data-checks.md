@@ -97,6 +97,24 @@ download on every request. The scan uses the `.quality.json` only when it is
 newer than the file. A request without dates accepts any existing file. When the symbol
 cannot be downloaded, the file is returned with a warning instead.
 
+## Spread charged per trade
+
+The Dukascopy download stores the median opening spread of traded bars per year and
+New York hour in `.quality.json` (`spread_profile`). A backtest on that file charges
+each trade the spread of the hour it is filled in, plus half of it as slippage. The
+whole round trip is priced at the entry, also when the exit falls into an hour with
+a different spread. An hour with fewer than 20 bars in a year uses that year's
+median; a year without a measurement uses the fixed spread.
+
+The fixed spread (90th percentile over all hours) is still charged when the file has
+no profile: files downloaded before profiles existed, session bars and other CSV
+sources. Download the file again to get one. A manual spread set in the asset
+settings always wins over the profile. `cost_multiplier` scales both.
+
+Distances given in pips (`min_sl_pips`, `min_tp_pips`, `trail_pips`, the `fixed`
+exit) remain multiples of the fixed spread. The log and the result file name the
+model used (`spread_model`: `profile` or `fixed`).
+
 ## Entry hours per strategy
 
 `filters.entry_hours` restricts entries to bars that close inside a session, in the

@@ -9,10 +9,10 @@ on mismatch we wipe every .nbi/.nbc we can find and rewrite the stamp.
 
 import pathlib
 import numpy as np
-from numba import njit, prange
+from numba import njit
 
 # Bump this whenever a @njit function signature/return type or kernel behaviour changes.
-_CACHE_VERSION = "10"
+_CACHE_VERSION = "11"
 
 _THIS_DIR = pathlib.Path(__file__).resolve().parent
 _STAMP_FILE = _THIS_DIR / "__pycache__" / ".numba_cache_version"
@@ -554,98 +554,3 @@ def _window_incomplete(entry_idx, n, max_bars, timeout_bars, exit_reason):
     if timeout_bars > 0 and timeout_bars < max_bars:
         horizon = timeout_bars
     return entry_idx + horizon > n
-
-
-@njit(cache=True, parallel=True)
-def compute_targets_numba(
-    opens: np.ndarray,
-    closes: np.ndarray,
-    highs: np.ndarray,
-    lows: np.ndarray,
-    tp_distances: np.ndarray,
-    sl_distances: np.ndarray,
-    spread: float,
-    slippage: float,
-    max_bars: int,
-    timeout_bars: int,
-    nan_incomplete: bool = False,
-    entry_delay: int = 1,
-) -> tuple:
-    """
-    Berechnet Long/Short Targets und Durations für alle Bars.
-
-    PARALLELISIERT: Nutzt alle verfügbaren CPU-Kerne für 2-4x Speedup.
-
-    Args:
-        opens, closes, highs, lows: OHLC-Arrays
-        tp_distances: Per-bar TP-Distanzen (Array, len == n)
-        sl_distances: Per-bar SL-Distanzen (Array, len == n)
-        nan_incomplete: Wenn True, bekommen Bars NaN statt 0.0 (Verlust), deren
-            Trade-Fenster (max_bars bzw. Timeout) ueber das Ende des Arrays
-            hinausreicht, ohne dass TP/SL vorher getroffen wurde; ebenso der
-            letzte Bar, der keinen Entry hat. Ausgang unbekannt, daher nicht
-            als Verlust labeln. Default False (altes Verhalten: 0.0).
-        entry_delay: 1 = Entry zum Open des Folgebars, 0 = zum Close des
-            Signal-Bars (wie ``simulate_pro_trade``); Exits ab dem Folgebar.
-
-    Returns:
-        (targets_long, targets_short, durations_long, durations_short)
-    """
-    n = len(closes)
-    targets_long = np.zeros(n, dtype=np.float64)
-    targets_short = np.zeros(n, dtype=np.float64)
-    durations_long = np.zeros(n, dtype=np.int64)
-    durations_short = np.zeros(n, dtype=np.int64)
-
-    for i in prange(n - 1):
-        result_long, exit_long, _, reason_long = _simulate_trade_numba(
-            opens,
-            closes,
-            highs,
-            lows,
-            i,
-            1,
-            tp_distances[i],
-            sl_distances[i],
-            spread,
-            slippage,
-            max_bars,
-            timeout_bars,
-            entry_delay,
-        )
-        if nan_incomplete and _window_incomplete(
-            i + 1, n, max_bars, timeout_bars, reason_long
-        ):
-            targets_long[i] = np.nan
-        elif result_long == 1.0:
-            targets_long[i] = 1.0
-        durations_long[i] = (exit_long - i) if exit_long >= 0 else max_bars
-
-        result_short, exit_short, _, reason_short = _simulate_trade_numba(
-            opens,
-            closes,
-            highs,
-            lows,
-            i,
-            -1,
-            tp_distances[i],
-            sl_distances[i],
-            spread,
-            slippage,
-            max_bars,
-            timeout_bars,
-            entry_delay,
-        )
-        if nan_incomplete and _window_incomplete(
-            i + 1, n, max_bars, timeout_bars, reason_short
-        ):
-            targets_short[i] = np.nan
-        elif result_short == 1.0:
-            targets_short[i] = 1.0
-        durations_short[i] = (exit_short - i) if exit_short >= 0 else max_bars
-
-    if nan_incomplete and n > 0:
-        targets_long[n - 1] = np.nan
-        targets_short[n - 1] = np.nan
-
-    return targets_long, targets_short, durations_long, durations_short

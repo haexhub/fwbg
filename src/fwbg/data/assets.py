@@ -9,6 +9,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import List, Dict, Optional
 
+from fwbg.data.spreads import SpreadProfile, load_spread_profile
+from fwbg.utils.logging import log
+
 
 # ── Data-driven spread overrides ────────────────────────────────────────────────
 # Real bid-ask spreads measured during data download (e.g. Dukascopy) are stored
@@ -118,6 +121,12 @@ class AssetConfig:
     point: float  # Kleinste Preiseinheit
     spread: float  # Typischer Spread
     currencies: List[str]  # Beteiligte Währungen
+    spread_profile: Optional[SpreadProfile] = None  # Gemessen je Jahr und Stunde
+
+    @property
+    def spread_model(self) -> str:
+        """``profile`` with spreads per year and hour, ``fixed`` with one value."""
+        return "profile" if self.spread_profile else "fixed"
 
     @classmethod
     def from_dict(cls, symbol: str, data: Dict) -> "AssetConfig":
@@ -248,3 +257,9 @@ def get_asset(symbol: str) -> AssetConfig:
     return AssetRegistry().get(symbol)
 
 
+def with_spread_profile(asset: AssetConfig, csv_path: str | Path) -> AssetConfig:
+    """*asset* with the spreads measured for its data file; a manual spread wins."""
+    if not load_asset_overrides().get(asset.symbol, {}).get("manual"):
+        asset = replace(asset, spread_profile=load_spread_profile(csv_path))
+    log(1, f"Spread model: {asset.spread_model} (fixed value {asset.spread:g})", asset.symbol)
+    return asset

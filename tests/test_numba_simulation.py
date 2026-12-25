@@ -11,7 +11,7 @@ Fokus auf Edge Cases und Grenzfälle:
 import numpy as np
 import pytest
 
-from fwbg.simulation.numba_core import _simulate_trade_numba, compute_targets_numba
+from fwbg.simulation import _simulate_trade_numba, compute_targets_numba
 
 
 # --- Fixtures ---

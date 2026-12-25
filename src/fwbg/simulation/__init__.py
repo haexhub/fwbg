@@ -6,8 +6,8 @@ from .numba_core import (  # noqa: F401
     _simulate_trade_numba,
     _simulate_trade_trailing_numba,
     _simulate_trade_scale_in_numba,
-    compute_targets_numba,
 )
+from .target_kernel import compute_targets_numba, per_bar
 from .trade import (
     DEFAULT_ENTRY_DELAY,
     resolve_entry_delay,
@@ -31,6 +31,7 @@ __all__ = [
     "_simulate_trade_trailing_numba",
     "_simulate_trade_scale_in_numba",
     "compute_targets_numba",
+    "per_bar",
     "DEFAULT_ENTRY_DELAY",
     "resolve_entry_delay",
     "simulate_pro_trade",

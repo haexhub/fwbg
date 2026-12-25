@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from fwbg_sdk import BaseExitStrategy, register_exit_strategy
+from fwbg.data.spreads import entry_spreads
 from fwbg.simulation import compute_targets_numba
 from fwbg.simulation.trade import resolve_entry_delay
 
@@ -102,7 +103,7 @@ class StructuralRRExitStrategy(BaseExitStrategy):
         cls_v = df["C"].to_numpy(dtype=np.float64, copy=False)
         hgh_v = df["H"].to_numpy(dtype=np.float64, copy=False)
         low_v = df["L"].to_numpy(dtype=np.float64, copy=False)
-        slippage = ctx.spread * 0.5
+        spreads = entry_spreads(ctx, df)
         max_bars = ctx.max_trade_bars if ctx.max_trade_bars else len(df)
         timeout_val = timeout_bars if timeout_bars else 0
 
@@ -113,8 +114,8 @@ class StructuralRRExitStrategy(BaseExitStrategy):
             low_v,
             tp_dist_arr,
             sl_dist_arr,
-            ctx.spread,
-            slippage,
+            spreads,
+            spreads * 0.5,
             max_bars,
             timeout_val,
             nan_incomplete=True,

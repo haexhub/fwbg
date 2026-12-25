@@ -97,7 +97,7 @@ class TestInnerFoldEmbargo:
 
 class TestComputeTargetsWithDurations:
     def test_returns_four_arrays(self):
-        from fwbg.simulation.numba_core import compute_targets_numba
+        from fwbg.simulation import compute_targets_numba
 
         n = 200
         rng = np.random.default_rng(42)
@@ -125,7 +125,7 @@ class TestComputeTargetsWithDurations:
         assert dur_s.shape == (n,)
 
     def test_durations_positive(self):
-        from fwbg.simulation.numba_core import compute_targets_numba
+        from fwbg.simulation import compute_targets_numba
 
         n = 200
         rng = np.random.default_rng(42)
@@ -156,7 +156,7 @@ class TestComputeTargetsWithDurations:
 
     def test_consistent_with_compute_targets_numba(self):
         """compute_targets_numba returns 4 arrays (targets + durations)."""
-        from fwbg.simulation.numba_core import compute_targets_numba
+        from fwbg.simulation import compute_targets_numba
 
         n = 200
         rng = np.random.default_rng(42)

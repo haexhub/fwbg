@@ -25,6 +25,7 @@ from fwbg.simulation.trade import (
     analyze_tp_potential,
     attach_regime_labels,
 )
+from .mfe_targets import training_mfe_targets
 from .targets import (
     _apply_meta_filter,
     _validate_targets,
@@ -654,17 +655,7 @@ def _evaluate_single_fold(
     train_targets_long = targets_long
     train_targets_short = targets_short
     if ctx.model_type == "xgboost_mfe":
-        from fwbg.optimization.targets import compute_mfe_targets
-
-        sl_variants = ctx.model_hyperparameters.get("sl_variants", [2.0])
-        mfe_long, mfe_short = compute_mfe_targets(
-            train_df,
-            sl_atr=sl_variants[0],
-            max_bars=ctx.max_trade_bars or 50,
-            spread=ctx.spread,
-        )
-        train_targets_long = mfe_long
-        train_targets_short = mfe_short
+        train_targets_long, train_targets_short = training_mfe_targets(ctx, train_df)
 
     feat_long = selected_features_long
     feat_short = selected_features_short
@@ -1132,17 +1123,7 @@ def evaluate_on_holdout(
     train_targets_long = targets_long
     train_targets_short = targets_short
     if ctx.model_type == "xgboost_mfe":
-        from fwbg.optimization.targets import compute_mfe_targets
-
-        sl_variants = ctx.model_hyperparameters.get("sl_variants", [2.0])
-        mfe_long, mfe_short = compute_mfe_targets(
-            inner_df,
-            sl_atr=sl_variants[0],
-            max_bars=ctx.max_trade_bars or 50,
-            spread=ctx.spread,
-        )
-        train_targets_long = mfe_long
-        train_targets_short = mfe_short
+        train_targets_long, train_targets_short = training_mfe_targets(ctx, inner_df)
 
     mod_long = (
         train_model(

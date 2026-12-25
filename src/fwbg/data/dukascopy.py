@@ -322,15 +322,17 @@ def download(
     spikes are roughly covered) and persisted per symbol via
     :func:`fwbg.data.assets.save_asset_spread`. If ``manual_spread`` is given it is
     stored as a user override that wins over the measured value in backtests.
+    The median spread per year and hour goes into the ``.quality.json`` beside the
+    file (:mod:`fwbg.data.spreads`); backtests charge it instead of the fixed value.
     ``offer_side`` is accepted for backwards compatibility but ignored.
 
     Returns one result dict per symbol: ``{symbol, file, rows, spread[, warning]}``.
     """
-    import numpy as np
     import pandas as pd
 
     from fwbg.data.assets import save_asset_spread
     from fwbg.data.quality import assess_bars, confirmed_holes
+    from fwbg.data.spreads import PROFILE_KEY, opening_spread_profile, percentile_spread
 
     if timeframe not in TIMEFRAMES:
         raise DukascopyError(
@@ -446,11 +448,7 @@ def download(
         )
         write_csv_atomic(out, dest, index=False)
 
-        # Conservative spread: 90th percentile of the per-bar ask-bid close gap.
-        gap = ask["close"].to_numpy() - bid["close"].to_numpy()
-        gap = gap[np.isfinite(gap)]
-        gap = gap[gap >= 0]
-        spread = float(np.percentile(gap, 90)) if gap.size else 0.0
+        spread = percentile_spread(bid, ask)
         if spread > 0:
             save_asset_spread(clean, spread, manual=False)
         if manual_spread and manual_spread > 0:
@@ -470,6 +468,7 @@ def download(
             quality_df, timeframe=timeframe, requested_start=start, requested_end=end
         )
         report["spread_p90"] = spread
+        report[PROFILE_KEY] = opening_spread_profile(ts, bid, ask)
         report_path = dest.with_suffix(".quality.json")
         # A long hole the previous download had as well is the source's, not a
         # failed download: data ensure stops fetching the file again for it.
