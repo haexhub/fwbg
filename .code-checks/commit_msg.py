@@ -80,14 +80,23 @@ def _auto_comment(message: str) -> str:
     """The prefix Git picked for ``core.commentChar=auto``, read off its own template.
 
     The template ends the edited message, or stands above the scissors line of a verbose
-    one. Empty when the message shows neither.
+    one. A trailing block counts as the template only with three lines or more and a bare
+    prefix line among them, which Git writes and prose rarely does. Empty otherwise.
     """
     scissors = re.search(rf"(?m)^([#;@!$%^&|:]){re.escape(_SCISSORS)}[ \t]*$", message)
     if scissors:
         return scissors[1]
     lines = message.rstrip().splitlines()
     last = re.match(r"([#;@!$%^&|:])(?:[ \t]|$)", lines[-1]) if lines else None
-    return last[1] if last else ""
+    if not last:
+        return ""
+    prefix = last[1]
+    block = []
+    for line in reversed(lines):
+        if not line.startswith(prefix):
+            break
+        block.append(line.rstrip())
+    return prefix if len(block) >= 3 and prefix in block else ""
 
 
 def _attribution_findings(message: str) -> list[str]:
@@ -176,11 +185,6 @@ def message_findings(
         prefix = re.escape(comment) if comment else "."
         scissors = re.compile(rf"(?m)^{prefix}{re.escape(_SCISSORS)}[ \t]*$")
         above, *below = scissors.split(message, maxsplit=1)
-        # ``--edit --verbose`` under ``GIT_EDITOR=:`` looks unedited to the hook. Git's own
-        # explanation lines between the scissors and the diff show that it will cut.
-        if comment and below:
-            verbose = rf"\n(?:{prefix}.*\n)+(?:diff --git |Submodule \S+ )"
-            edited = edited or re.match(verbose, below[0]) is not None
     if not edited and cleanup in ("default", "scissors"):
         cleanup = "whitespace"
     strip_comments = not stored and cleanup in ("default", "strip")
