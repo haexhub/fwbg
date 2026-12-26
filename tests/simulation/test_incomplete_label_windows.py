@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from fwbg.simulation.numba_core import compute_targets_numba
+from fwbg.simulation import compute_targets_numba
 
 FLAT = (100.0, 100.5, 99.5, 100.0)
 

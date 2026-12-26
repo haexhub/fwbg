@@ -10,6 +10,7 @@ Strategie mit zusätzlicher Logik erweitern:
 Sie werden in der Pipeline-Konfiguration optional angegeben und können
 so unabhängig von der Basis-Entry-Logik getestet werden.
 """
+
 from abc import ABC, abstractmethod
 from typing import Tuple
 
@@ -51,8 +52,8 @@ class BaseEntryModifier(ABC):
         tp_dist_arr: np.ndarray,
         sl_dist_arr: np.ndarray,
         trail_dist_arr: np.ndarray,
-        spread: float,
-        slippage: float,
+        spread: float | np.ndarray,
+        slippage: float | np.ndarray,
         max_bars: int,
         timeout_val: int,
         return_durations: bool = False,
@@ -69,8 +70,8 @@ class BaseEntryModifier(ABC):
             tp_dist_arr:       Pre-computed TP-Distanzen pro Bar
             sl_dist_arr:       Pre-computed SL-Distanzen pro Bar
             trail_dist_arr:    Pre-computed Trail-Stop-Distanzen pro Bar
-            spread:            Spread in Preiseinheiten
-            slippage:          Slippage in Preiseinheiten
+            spread:            Spread in Preiseinheiten, ein Wert oder einer je Signal-Bar
+            slippage:          Slippage in Preiseinheiten, wie spread
             max_bars:       Maximale Trade-Laufzeit
             timeout_val:    Timeout in Bars (0 = kein Timeout)
             return_durations: Wenn True, auch Durations zurückgeben

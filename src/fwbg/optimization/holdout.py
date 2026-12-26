@@ -26,7 +26,7 @@ import pandas as pd
 from fwbg.core.config import StrategyConfig
 from fwbg.core.context import SimulationContext
 from fwbg.data import config as data_config
-from fwbg.data.assets import get_asset
+from fwbg.data.assets import get_asset, with_spread_profile
 from fwbg.data.validation import DataCheckError
 from fwbg.research.dsr import return_statistics
 from fwbg.simulation.trade import calculate_calmar_from_returns, calculate_sharpe_ratio
@@ -202,7 +202,9 @@ def _run_frozen(
         )
 
     variant = _variant(strategy, development.get("indicator_variant"))
-    ctx = SimulationContext.create(get_asset(sym), variant)
+    ctx = SimulationContext.create(
+        with_spread_profile(get_asset(sym), csv_path), variant
+    )
     if n_dev <= ctx.embargo_bars:
         return _not_evaluated(
             development,

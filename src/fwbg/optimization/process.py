@@ -19,7 +19,7 @@ import pandas as pd
 
 from fwbg.data import config as data_config
 from fwbg.core.config import StrategyConfig
-from fwbg.data.assets import get_asset
+from fwbg.data.assets import get_asset, with_spread_profile
 from fwbg.core.context import SimulationContext
 from fwbg.data.loader import apply_date_window, load_data_aligned, run_data_loading
 from fwbg.data.resample import TIMEFRAME_ATTR, resample_ohlcv
@@ -643,8 +643,7 @@ def process_symbol(csv_path: str, strategy: StrategyConfig) -> dict:
             result = {"symbol": sym, "status": "insufficient_data", "rows": len(df)}
             return result
 
-        # Asset-Konfiguration laden
-        asset = get_asset(sym)
+        asset = with_spread_profile(get_asset(sym), csv_path)
 
         # SimulationContext erstellen (wird durch alle Funktionen gereicht)
         ctx = SimulationContext.create(asset, strategy)
@@ -1460,6 +1459,7 @@ def process_symbol(csv_path: str, strategy: StrategyConfig) -> dict:
                 "risk_per_trade": fk,
                 "point_value": asset.point,
                 "spread": ctx.spread,
+                "spread_model": asset.spread_model,
                 "tp_mult": b_config["tp"],
                 "sl_mult": b_config["sl"],
                 "conf_thresh": ct_display,

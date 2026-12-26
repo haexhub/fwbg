@@ -245,7 +245,7 @@ def preview_signals(body: PreviewRequest) -> dict:
     from fwbg.core.config import StrategyConfig
     from fwbg.core.data_sources import get_data_source, CSVSourceConfig
     from fwbg.data.loader import apply_date_window, load_data_aligned
-    from fwbg.data.assets import get_asset
+    from fwbg.data.assets import get_asset, with_spread_profile
     from fwbg.data.config import convert_numpy
     from fwbg.pipeline.features import compute_indicator_pool
 
@@ -373,7 +373,7 @@ def preview_signals(body: PreviewRequest) -> dict:
     }
 
     # Simulate trades with TP/SL if possible
-    asset = get_asset(symbol)
+    asset = with_spread_profile(get_asset(symbol), csv_path)
     if tp_val is not None and sl_val is not None:
         sim_trades = _simulate_preview_trades(
             df_ind,

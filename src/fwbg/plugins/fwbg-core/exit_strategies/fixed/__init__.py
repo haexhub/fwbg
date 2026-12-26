@@ -10,6 +10,7 @@ import pandas as pd
 
 from fwbg_sdk import BaseExitStrategy, register_exit_strategy
 from fwbg.utils.indicator_math import wilder_atr
+from fwbg.data.spreads import entry_spreads
 from fwbg.simulation import compute_targets_numba
 from fwbg.simulation.trade import resolve_entry_delay
 
@@ -65,10 +66,10 @@ class FixedExitStrategy(BaseExitStrategy):
         n = len(df)
         tp_distances = np.full(n, ctx.spread * tp)
         sl_distances = np.full(n, ctx.spread * sl)
-        slippage = ctx.spread * 0.5
         max_bars = ctx.max_trade_bars if ctx.max_trade_bars else len(df)
         timeout_val = timeout_bars if timeout_bars else 0
         entry_delay = resolve_entry_delay(ctx.exit_params)
+        spreads = entry_spreads(ctx, df, entry_delay)
 
         # === ENTRY MODIFIER DISPATCH ===
         entry_modifier_name = getattr(ctx, "entry_modifier", None)
@@ -113,8 +114,8 @@ class FixedExitStrategy(BaseExitStrategy):
                 sl_dist_arr=sl_distances,
                 trail_dist_arr=trail_distances,
                 trail_tp_dist_arr=trail_tp_distances,
-                spread=ctx.spread,
-                slippage=slippage,
+                spread=spreads,
+                slippage=spreads * 0.5,
                 max_bars=max_bars,
                 timeout_val=timeout_val,
                 return_durations=return_durations,
@@ -131,8 +132,8 @@ class FixedExitStrategy(BaseExitStrategy):
             low_v,
             tp_distances,
             sl_distances,
-            ctx.spread,
-            slippage,
+            spreads,
+            spreads * 0.5,
             max_bars,
             timeout_val,
             nan_incomplete=True,

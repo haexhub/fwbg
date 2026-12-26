@@ -14,7 +14,7 @@ from fwbg.core import GridParams
 from fwbg.core.context import SimulationContext
 from fwbg.optimization.targets import compute_targets_cached, simulate_trades
 from fwbg.plugins import import_plugin_module
-from fwbg.simulation import numba_core
+from fwbg.simulation import compute_targets_numba, numba_core
 from fwbg.simulation.trade import (
     DEFAULT_ENTRY_DELAY,
     resolve_entry_delay,
@@ -34,7 +34,7 @@ DIST = 1.5
 
 def _kernel_labels(entry_delay, max_bars=3):
     n = len(CLS)
-    return numba_core.compute_targets_numba(
+    return compute_targets_numba(
         OPN, CLS, HGH, LOW, np.full(n, DIST), np.full(n, DIST), 0.0, 0.0, max_bars, 0,
         False, entry_delay,
     )  # fmt: skip

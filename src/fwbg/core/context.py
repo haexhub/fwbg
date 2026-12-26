@@ -14,6 +14,8 @@ from .columns import EXIT_COLUMN_PARAMS
 from .config import DEFAULT_RUN_SEED
 
 if TYPE_CHECKING:
+    from fwbg.data.spreads import SpreadProfile
+
     from .config import StrategyConfig, RegimeFilterGridConfig, ExitStrategyConfig
 
 
@@ -51,6 +53,10 @@ class SimulationContext:
     spread: float
     point: float
     currencies: List[str] = field(default_factory=list)
+
+    # Measured spread per year and hour, charged per trade (fwbg.data.spreads).
+    # ``spread`` stays the unit of pip-based distances and the fallback cost.
+    spread_profile: Optional["SpreadProfile"] = None
 
     # Filter-Limits
     min_trades: int = 50
@@ -201,6 +207,9 @@ class SimulationContext:
             # spread * 0.5 everywhere, so both scale together).
             spread=asset.spread * strategy.cost_multiplier,
             point=asset.point,
+            spread_profile=asset.spread_profile.scaled(strategy.cost_multiplier)
+            if asset.spread_profile
+            else None,
             currencies=asset.currencies,
             min_trades=strategy.filters.min_trades,
             min_eval_trades=strategy.filters.min_eval_trades,
