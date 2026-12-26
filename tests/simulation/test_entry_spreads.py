@@ -8,7 +8,7 @@ from fwbg.core import GridParams, get_exit_strategy
 from fwbg.core.config import StrategyConfig
 from fwbg.core.context import SimulationContext
 from fwbg.data.assets import AssetConfig
-from fwbg.data.spreads import SpreadProfile, entry_spreads
+from fwbg.data.spreads import SpreadProfile, entry_spreads, measure_spread_profile
 from fwbg.optimization.targets import compute_mfe_targets, simulate_trades
 from fwbg.simulation import compute_targets_numba
 
@@ -56,22 +56,30 @@ def test_the_fill_bar_decides_and_the_last_bar_uses_its_own_time():
 def test_a_close_entry_before_a_gap_pays_the_spread_of_its_own_bar():
     # The bar from 10:00 to 11:00 New York is followed by a break until 13:00.
     df = _frame(24).drop(pd.date_range("2024-01-09 16:00", periods=2, freq="h"))
-    spreads = entry_spreads(_ctx(_profile()), df, entry_delay=0)
-    assert df.index[spreads == CHEAP].tolist() == [pd.Timestamp("2024-01-09 15:00")]
+    before_break = pd.Timestamp("2024-01-09 15:00")
+    close_entry = entry_spreads(_ctx(_profile()), df, entry_delay=0)
+    next_open = entry_spreads(_ctx(_profile()), df, entry_delay=1)
+    assert close_entry[df.index == before_break] == CHEAP
+    assert next_open[df.index == before_break] == DEAR
 
 
-def test_a_close_entry_on_a_long_bar_uses_the_hour_it_ends_in():
-    df = _frame(24).iloc[::4]  # 12:00-16:00 UTC ends just before 11:00 New York
-    spreads = entry_spreads(_ctx(_profile()), df, entry_delay=0)
+def test_close_entries_on_long_bars_find_a_measured_hour():
+    # Four-hour bars open at 03:00, 07:00, 11:00, ... New York in winter, so no
+    # spread is known for the hour before each close.
+    times = pd.date_range("2024-01-09", periods=6 * 30, freq="4h")
+    hour = times.tz_localize("UTC").tz_convert("America/New_York").hour
+    profile = measure_spread_profile(times, np.where(hour == 11, CHEAP, DEAR))
+    df = _frame(24).iloc[::4]
+    spreads = entry_spreads(_ctx(profile), df, entry_delay=0)
     assert df.index[spreads == CHEAP].tolist() == [pd.Timestamp("2024-01-09 12:00")]
 
 
-@pytest.mark.parametrize(("entry_delay", "winners"), [(1, [14, 38]), (0, [15, 39])])
-def test_labels_follow_the_entry_mode(entry_delay, winners):
+@pytest.mark.parametrize("entry_delay", [0, 1])
+def test_labels_accept_both_entry_modes(entry_delay):
     ctx = _ctx(_profile(), exit_params={"entry_delay": entry_delay})
     params = GridParams(tp_value=3.0, sl_value=3.0)
     longs, _ = get_exit_strategy("fixed")().compute_targets(_frame(), ctx, params)
-    assert np.flatnonzero(longs == 1.0).tolist() == winners
+    assert np.flatnonzero(longs == 1.0).tolist() == [14, 38]
 
 
 def test_without_a_profile_every_bar_pays_the_fixed_spread():

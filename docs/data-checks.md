@@ -104,7 +104,9 @@ New York hour in `.quality.json` (`spread_profile`). A backtest on that file cha
 each trade the spread of the hour it is filled in, plus half of it as slippage. The
 whole round trip is priced at the entry, also when the exit falls into an hour with
 a different spread. An hour with fewer than 20 bars in a year uses that year's
-median; a year without a measurement uses the fixed spread.
+median; a year without a measurement uses the fixed spread. The profile covers the
+whole file, so a year's median can include quotes after a research cutoff; it is a
+cost estimate and holds no price direction.
 
 The fixed spread (90th percentile over all hours) is still charged when the file has
 no profile or was replaced after its report was written: files downloaded before

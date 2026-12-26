@@ -168,16 +168,16 @@ def entry_spreads(ctx: Any, df: pd.DataFrame, entry_delay: int = 1) -> np.ndarra
     """Spread charged to a trade signalled at each bar of *df*.
 
     With ``entry_delay=1`` the fill is at the next bar's open; the last bar has no
-    successor and uses its own time. With 0 it is the last moment of the signal bar,
-    which can lie long before the next bar (weekend, session break). Without a
-    measured profile every bar gets ``ctx.spread``.
+    successor and uses its own time. With 0 it is at the signal bar's close: the next
+    bar's open when that follows at once, else (weekend, session break) the signal
+    bar's own time. Both are hours in which bars open, so the profile covers them on
+    every timeframe. Without a measured profile every bar gets ``ctx.spread``.
     """
     profile = getattr(ctx, "spread_profile", None)
     if not isinstance(profile, SpreadProfile) or len(df) == 0:
         return np.full(len(df), float(ctx.spread))
+    fills = df.index[1:].append(df.index[-1:])
     if entry_delay == 0:
         length, _ = bar_timing(df)
-        fills = df.index + (length - pd.Timedelta(1, "ns")) if length else df.index
-    else:
-        fills = df.index[1:].append(df.index[-1:])
+        fills = fills.where(fills - df.index == length, df.index)
     return profile.lookup(fills, ctx.spread)
