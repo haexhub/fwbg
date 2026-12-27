@@ -81,3 +81,17 @@ def test_bad_event_prices_fail_closed(tmp_path, bad_high):
     frame.to_csv(path, index=False)
     with pytest.raises(ValueError, match="finite OHLC|bar range"):
         analyze_asset(str(path), max_bars=1, event_study=EventStudy(3))
+
+
+@pytest.mark.parametrize("columns", ["C", "OHL", "OHLV"])
+def test_event_requires_observed_ohlc(tmp_path, columns):
+    from fwbg.data.loader import load_data_aligned
+
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame = pd.DataFrame(100.0, columns=list(columns), index=range(18))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(frame), freq="h"))
+    frame.to_csv(path, index=False)
+    if columns == "C":
+        assert load_data_aligned(str(path))["O"].eq(100).all()
+    with pytest.raises(ValueError, match="OHLC"):
+        analyze_asset(str(path), max_bars=2, event_study=EventStudy(3))

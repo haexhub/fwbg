@@ -39,7 +39,7 @@ def analyze_asset(
     if exit_params is None:
         exit_params = {"atr_period": 14}
 
-    df = load_data_aligned(data_file)
+    df = load_data_aligned(data_file, require_ohlc=event_study is not None)
     if df is None:
         raise ValueError(f"cannot load {data_file}")
     if start_date or end_date:

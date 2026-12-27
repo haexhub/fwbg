@@ -116,9 +116,10 @@ def apply_date_window(
     return df.loc[df.index < end]
 
 
-def load_data_aligned(path: str) -> pd.DataFrame | None:
+def load_data_aligned(path: str, *, require_ohlc: bool = False) -> pd.DataFrame | None:
     """Lädt OHLC-Daten aus CSV; der Index ist naive UTC.
 
+    require_ohlc disables the close-only fallback and checks header order.
     Returns None only for a missing or empty file; unreadable or invalid data
     (parse errors, non-numeric or non-positive OHLC) raises.
     """
@@ -143,6 +144,20 @@ def load_data_aligned(path: str) -> pd.DataFrame | None:
                 start = 1 if first_val < 1e6 else 0
             except (ValueError, TypeError):
                 start = 0
+
+        if require_ohlc:
+            prices = df_raw.columns[start + 1 : start + 5]
+            expected = ("open", "high", "low", "close")
+            if len(prices) != 4 or (
+                has_header
+                and any(
+                    str(label).strip().lower() not in (name, name[0])
+                    for label, name in zip(prices, expected)
+                )
+            ):
+                raise ValueError(
+                    "event analysis requires observed OHLC columns in order"
+                )
 
         if len(df_raw.columns) >= start + 6:
             # 6 Spalten: T, O, H, L, C, V
