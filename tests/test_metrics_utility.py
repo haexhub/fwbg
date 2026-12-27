@@ -91,3 +91,17 @@ def test_first_loss_drawdown_matches_across_models():
     assert calculate_max_drawdown([-1, 1], 0.2, 1.25) == pytest.approx(0.20)
     assert summarize(equity)["trend"]["max_drawdown"] == pytest.approx(-0.20)
     assert portfolio_metrics(returns, 2)["max_drawdown"] == pytest.approx(0.20)
+
+
+def test_negative_equity_preserves_drawdown_and_report(tmp_path):
+    import json
+    import pandas as pd
+
+    from fwbg.optimization.sleeves import _write, portfolio_metrics
+
+    returns = pd.Series([0.1, -1.5], index=pd.date_range("2024-01-01", periods=2))
+    metrics = portfolio_metrics(returns, 2)
+    _write(tmp_path, {"metrics": metrics})
+    saved = json.loads((tmp_path / "results.json").read_text())["metrics"]
+    assert saved["annual_return"] is None
+    assert saved["max_drawdown"] == pytest.approx(1.5)

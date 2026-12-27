@@ -1,14 +1,10 @@
 """Portfolio of frozen strategy sleeves: one gated run, one holdout look.
 
-A portfolio spec names strategy files (sleeves). Each sleeve runs through the
-per-symbol pipeline (``process_symbol``: walk-forward, frozen unified setting).
-Its trades enter the portfolio unsized, as net returns on one unit of notional
-(``pnl_raw / entry_price``, spread and financing included), booked on their exit
-date; a sleeve with several symbols weights them equally. The sleeves' own Kelly
-sizing is not used: sizing happens once, at the portfolio level, by causal
-inverse-volatility weights (trailing ``lookback_days``, shifted one day) scaled to
-``target_volatility`` (portfolio scale at most ``max_scale``; a sleeve's notional
-at most its ``max_notional``).
+Sleeves run through process_symbol. Each unsized trade contributes its net
+return (pnl_raw / entry_price) on the exit date, equally weighted across
+symbols. Portfolio sizing replaces per-sleeve Kelly sizing. Inverse volatility
+uses lookback_days through yesterday. Target volatility sizing respects both
+max_scale for the portfolio and max_notional per sleeve.
 
 Iterations combine walk-forward trades. Each holdout evaluates all sleeves
 frozen on ``[start, cutoff)``, regardless of individual development status.
@@ -288,6 +284,8 @@ def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
         return {"trades": trades, "sharpe": None}
     equity = trade_metrics.simulate_equity_from_returns(returns, 1.0)
     years = max((returns.index[-1] - returns.index[0]).days / 365.25, 1 / 365.25)
+    # Annualized growth is undefined once leveraged losses exceed capital.
+    growth = equity[-1] ** (1 / years) if min(equity) >= 0 else None
     slices = [
         chunk.sum() > 0
         for chunk in np.array_split(returns.to_numpy(), SLICES)
@@ -296,7 +294,7 @@ def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
     return {
         "trades": trades,
         "sharpe": float(returns.mean() / returns.std() * np.sqrt(252)),
-        "annual_return": round(float(equity[-1] ** (1 / years) - 1) * 100, 2),
+        "annual_return": round((growth - 1) * 100, 2) if growth is not None else None,
         "max_drawdown": round(trade_metrics.compute_drawdown_from_equity(equity), 4),
         "win_rate": (
             round(float((returns[returns != 0] > 0).mean()), 4)
@@ -494,8 +492,10 @@ def _print(result: Mapping[str, Any]) -> None:
         print(f"  Reason: {result['reason']}")
     metrics = result.get("metrics") or {}
     if metrics.get("sharpe") is not None:
+        rate = metrics["annual_return"]
+        annual = "n/a" if rate is None else f"{rate}%"
         print(
-            f"  Sharpe={metrics['sharpe']:.2f} annual={metrics['annual_return']}% "
+            f"  Sharpe={metrics['sharpe']:.2f} annual={annual} "
             f"maxDD={metrics['max_drawdown']:.3f} p={metrics['p_value']:.3f} "
             f"trades={metrics['trades']} slices+={metrics['fold_stability']:.2f}"
         )
