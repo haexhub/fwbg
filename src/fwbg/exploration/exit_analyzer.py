@@ -6,12 +6,14 @@ Maximum Favorable/Adverse Excursion analysis.
 
 import json
 import os
+from dataclasses import asdict
 from datetime import datetime, timezone
 
 import numpy as np
 from tabulate import tabulate
 
 from fwbg.data.loader import apply_date_window, load_data_aligned
+from fwbg.exploration.events import EventStudy, measure_events
 from fwbg.exploration.mfe_mae import compute_capture_rates, compute_mfe_mae
 
 _PERCENTILES = [10, 25, 50, 60, 75, 85, 90, 95]
@@ -25,6 +27,8 @@ def analyze_asset(
     max_bars=48,
     start_date=None,
     end_date=None,
+    *,
+    event_study: EventStudy | None = None,
 ):
     """Run full MFE/MAE analysis on a single asset.
 
@@ -48,6 +52,34 @@ def analyze_asset(
     high = df["H"].values.astype(np.float64)
     low = df["L"].values.astype(np.float64)
     close = df["C"].values.astype(np.float64)
+
+    if event_study is not None:
+        if not all(np.isfinite(series).all() for series in (open_, high, low, close)):
+            raise ValueError("event analysis requires finite OHLC prices")
+        if (high < np.maximum(open_, close)).any() or (
+            low > np.minimum(open_, close)
+        ).any():
+            raise ValueError("open and close must lie inside the bar range")
+        if not df.index.is_monotonic_increasing or not df.index.is_unique:
+            raise ValueError("event analysis requires unique ordered timestamps")
+        return {
+            "analysis": "range_breakout",
+            "data_file": os.path.basename(data_file),
+            "window": {"start": start_date, "end": end_date},
+            "event": asdict(event_study),
+            "max_bars_forward": max_bars,
+            "atr_period": 14,
+            "notice": "Descriptive ATR units, overlapping windows, no trading costs or P&L.",
+            "groups": measure_events(
+                event_study,
+                max_bars,
+                open_,
+                high,
+                low,
+                close,
+                _compute_atr(high, low, close, 14),
+            ),
+        }
 
     atr_period = exit_params.get("atr_period", 14)
     atr = _compute_atr(high, low, close, atr_period)
@@ -116,6 +148,34 @@ def analyze_asset(
 def format_terminal_output(result):
     """Format analysis result as readable terminal output."""
     lines = []
+
+    if result.get("analysis") == "range_breakout":
+        lines.append(result["notice"])
+        for direction, groups in result["groups"].items():
+            lines.append(direction)
+            rows = [
+                [
+                    label,
+                    row["count"],
+                    row["move"],
+                    row["excess"],
+                    row["mfe"],
+                    row["mae"],
+                ]
+                for label, row in groups.items()
+                if label != "stops"
+            ]
+            lines.append(
+                tabulate(
+                    rows,
+                    headers=["Group", "N", "Move", "vs all", "MFE", "MAE"],
+                    floatfmt=".4f",
+                    missingval="-",
+                )
+            )
+            if "stops" in groups:
+                lines.append("Breakout stops " + json.dumps(groups["stops"]))
+        return "\n".join(lines)
 
     # MFE/MAE Percentile Table
     for direction in ("long", "short"):

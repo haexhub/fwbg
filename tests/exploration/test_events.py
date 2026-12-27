@@ -1,0 +1,83 @@
+"""Hand-calculated breakout paths, including the mirrored short case."""
+
+import json
+
+import pandas as pd
+import pytest
+
+from fwbg.exploration.events import EventStudy
+from fwbg.exploration.exit_analyzer import analyze_asset, format_terminal_output
+
+
+@pytest.mark.parametrize("direction", ["long", "short"])
+@pytest.mark.parametrize(
+    "close,group", [(102, "breakout"), (101, "near"), (100.5, "near")]
+)
+def test_event_path(tmp_path, direction, close, group):
+    # Constant true range of 2 through the decision. Entry 104, stop 102,
+    # target 108, stop first, later recovery. Decision close is not the fill.
+    rows = [(100, 101, 99, 100)] * 13 + [
+        (101, 102, 100, close),
+        (104, 105, 101, 103),
+        (103, 109, 102, 106),
+    ]
+    if direction == "short":
+        rows = [(200 - o, 200 - low, 200 - h, 200 - c) for o, h, low, c in rows]
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame = pd.DataFrame(rows, columns=list("OHLC"))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(rows), freq="h"))
+    frame.to_csv(path, index=False)
+    result = analyze_asset(str(path), max_bars=2, event_study=EventStudy(3, 0.25, 1, 2))
+    stats = result["groups"][direction]
+    assert stats["reference"]["count"] == 1
+    assert stats[group] == dict(count=1, move=1, mfe=2.5, mae=1.5, excess=0)
+    assert stats["near" if group == "breakout" else "breakout"]["move"] is None
+    assert stats["stops"]["stopped"] == (group == "breakout")
+    assert stats["stops"]["later_target"] == (group == "breakout")
+    assert "overlap" in format_terminal_output(result)
+    json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("horizon,expected", [(1, 0), (2, 1)])
+def test_stop_and_target_same_bar_do_not_prove_recovery(tmp_path, horizon, expected):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    rows = [(100, 101, 99, 100)] * 13 + [
+        (101, 102, 100, 102),
+        (104, 109, 101, 102),
+        (102, 103, 101, 102),
+    ]
+    frame = pd.DataFrame(rows, columns=list("OHLC"))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(rows), freq="h"))
+    frame.to_csv(path, index=False)
+    result = analyze_asset(
+        str(path), max_bars=horizon, event_study=EventStudy(3, 0.25, 1, 2)
+    )
+    assert result["groups"]["long"]["stops"] == {
+        "stopped": 1,
+        "observable": expected,
+        "later_entry": 0,
+        "later_target": 0,
+        "mean_stop_bar_overshoot_atr": 0.5,
+    }
+
+
+@pytest.mark.parametrize("horizon", [1, 100])
+def test_unusable_windows_produce_no_estimates(tmp_path, horizon):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame = pd.DataFrame(100, columns=list("OHLC"), index=range(16))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(frame), freq="h"))
+    frame.to_csv(path, index=False)
+    result = analyze_asset(str(path), max_bars=horizon, event_study=EventStudy(3))
+    assert result["groups"]["short"]["reference"]["count"] == 0
+    assert result["groups"]["long"]["breakout"]["excess"] is None
+
+
+@pytest.mark.parametrize("bad_high", [float("nan"), 98])
+def test_bad_event_prices_fail_closed(tmp_path, bad_high):
+    frame = pd.DataFrame(100.0, columns=list("OHLC"), index=range(16))
+    frame.loc[14, "H"] = bad_high
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(frame), freq="h"))
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="finite OHLC|bar range"):
+        analyze_asset(str(path), max_bars=1, event_study=EventStudy(3))
