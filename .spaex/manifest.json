@@ -8,6 +8,7 @@
         "com.github.haexmas.atoms.coding-guideline-javascript-typescript",
         "com.github.haexmas.atoms.coding-guideline-python",
         "com.github.haexmas.atoms.coding-guideline-rust",
+        "com.github.haexmas.atoms.fwbg-research",
         "com.github.haexmas.atoms.general-coding",
         "com.github.haexmas.atoms.git-workflow",
         "com.github.haexmas.atoms.graphify-first-authoring",
@@ -22,7 +23,7 @@
         "com.github.haexmas.atoms.review-discipline",
         "com.github.haexmas.atoms.speckit"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     }
   ],
