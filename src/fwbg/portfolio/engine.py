@@ -11,6 +11,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from fwbg.utils.metrics import compute_drawdown_from_equity
+
 from .rules import STRATEGIES, allocation
 
 
@@ -32,9 +34,12 @@ class PortfolioSettings:
     def validate(self) -> None:
         """Reject invalid allocation weights, strategy parameters, costs and dates."""
         if not self.weights or not all(
-            isinstance(k, str) and k and math.isfinite(v) and v > 0 for k, v in self.weights.items()
+            isinstance(k, str) and k and math.isfinite(v) and v > 0
+            for k, v in self.weights.items()
         ):
-            raise ValueError("weights must contain positive finite weights and asset names")
+            raise ValueError(
+                "weights must contain positive finite weights and asset names"
+            )
         if not math.isclose(sum(self.weights.values()), 1.0, abs_tol=1e-10):
             raise ValueError("weights must sum to 1 (unlevered portfolio)")
         if self.equity_benchmark not in self.weights:
@@ -57,17 +62,30 @@ class PortfolioSettings:
                 or self.defensive_asset not in self.weights
                 or self.defensive_asset in self.equity_assets
             ):
-                raise ValueError("equity/defensive assets must be distinct members of weights")
+                raise ValueError(
+                    "equity/defensive assets must be distinct members of weights"
+                )
         if not math.isfinite(self.initial_capital) or self.initial_capital <= 0:
             raise ValueError("initial_capital must be positive and finite")
-        if not math.isfinite(self.one_way_cost_bps) or not 0 <= self.one_way_cost_bps < 1000:
+        if (
+            not math.isfinite(self.one_way_cost_bps)
+            or not 0 <= self.one_way_cost_bps < 1000
+        ):
             raise ValueError("one_way_cost_bps must be in [0, 1000)")
         for value in (self.start, self.end):
             if value is not None:
                 stamp = pd.Timestamp(value)
-                if pd.isna(stamp) or stamp.tzinfo is not None or stamp != stamp.normalize():
+                if (
+                    pd.isna(stamp)
+                    or stamp.tzinfo is not None
+                    or stamp != stamp.normalize()
+                ):
                     raise ValueError("start/end must be timezone-free dates")
-        if self.start and self.end and pd.Timestamp(self.start) > pd.Timestamp(self.end):
+        if (
+            self.start
+            and self.end
+            and pd.Timestamp(self.start) > pd.Timestamp(self.end)
+        ):
             raise ValueError("start must precede end")
         if self.overlay is not None and (
             not isinstance(self.overlay, pd.Series)
@@ -131,8 +149,14 @@ def run_portfolio(prices: pd.DataFrame, settings: PortfolioSettings) -> Portfoli
     end = settings.end
     if end is not None:
         prices = prices.loc[prices.index <= pd.Timestamp(end)]
-    if len(prices) < 2 or not np.isfinite(prices.to_numpy()).all() or (prices <= 0).any().any():
-        raise ValueError("prices must contain positive finite daily prices without missing values")
+    if (
+        len(prices) < 2
+        or not np.isfinite(prices.to_numpy()).all()
+        or (prices <= 0).any().any()
+    ):
+        raise ValueError(
+            "prices must contain positive finite daily prices without missing values"
+        )
     if (prices.index.to_series().diff().dt.days.dropna() > 7).any():
         raise ValueError("prices contain a gap longer than 7 calendar days")
 
@@ -183,7 +207,10 @@ def run_portfolio(prices: pd.DataFrame, settings: PortfolioSettings) -> Portfoli
             invested = overlay is None or bool(overlay[i])
             if not invested:
                 target = np.zeros(len(assets))
-            targets = {"trend": target, "static": base if invested else np.zeros(len(assets))}
+            targets = {
+                "trend": target,
+                "static": base if invested else np.zeros(len(assets)),
+            }
             for j, asset in enumerate(assets):
                 signal_rows.append(
                     {
@@ -197,7 +224,9 @@ def run_portfolio(prices: pd.DataFrame, settings: PortfolioSettings) -> Portfoli
                 )
         # Buy-and-hold is set once, unless an overlay moves it to cash and back.
         hold = overlay is None or bool(overlay[i])
-        if i == first or (overlay is not None and i in boundary_lookup and hold != held):
+        if i == first or (
+            overlay is not None and i in boundary_lookup and hold != held
+        ):
             targets["equity_buy_hold"] = benchmark if hold else np.zeros(len(assets))
             held = hold
 
@@ -206,7 +235,10 @@ def run_portfolio(prices: pd.DataFrame, settings: PortfolioSettings) -> Portfoli
             values[name] *= ratios
             if name in targets:
                 values[name], cash[name], notionals, fees = _rebalance(
-                    values[name], cash[name], targets[name], settings.one_way_cost_bps / 10_000
+                    values[name],
+                    cash[name],
+                    targets[name],
+                    settings.one_way_cost_bps / 10_000,
                 )
                 for j, asset in enumerate(assets):
                     if abs(notionals[j]) > 1e-8:
@@ -233,7 +265,14 @@ def run_portfolio(prices: pd.DataFrame, settings: PortfolioSettings) -> Portfoli
 
     trades = pd.DataFrame(
         trade_rows,
-        columns=["portfolio", "decision_date", "execution_date", "asset", "notional", "cost"],
+        columns=[
+            "portfolio",
+            "decision_date",
+            "execution_date",
+            "asset",
+            "notional",
+            "cost",
+        ],
     )
     return PortfolioResult(
         pd.DataFrame(rows, index=dates).rename_axis("date"),
@@ -254,16 +293,19 @@ def summarize(equity: pd.DataFrame) -> dict[str, dict]:
     for name in equity:
         excess = returns[name] - returns["cash"]
         stdev = float(excess.std(ddof=1))
-        drawdown = equity[name] / equity[name].cummax() - 1
         output[name] = {
             "start": equity.index[0].date().isoformat(),
             "end": equity.index[-1].date().isoformat(),
             "years": years,
             "final_equity": float(equity[name].iloc[-1]),
             "total_return": float(equity[name].iloc[-1] / equity[name].iloc[0] - 1),
-            "cagr": float((equity[name].iloc[-1] / equity[name].iloc[0]) ** (1 / years) - 1),
-            "max_drawdown": float(drawdown.min()),
-            "annual_volatility": float(returns[name].std(ddof=1) * np.sqrt(observations_per_year)),
+            "cagr": float(
+                (equity[name].iloc[-1] / equity[name].iloc[0]) ** (1 / years) - 1
+            ),
+            "max_drawdown": -compute_drawdown_from_equity(equity[name].tolist()),
+            "annual_volatility": float(
+                returns[name].std(ddof=1) * np.sqrt(observations_per_year)
+            ),
             "sharpe_excess_cash": (
                 float(excess.mean() / stdev * np.sqrt(observations_per_year))
                 if stdev > 1e-12

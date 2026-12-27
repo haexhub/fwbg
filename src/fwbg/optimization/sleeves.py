@@ -10,12 +10,10 @@ inverse-volatility weights (trailing ``lookback_days``, shifted one day) scaled 
 ``target_volatility`` (portfolio scale at most ``max_scale``; a sleeve's notional
 at most its ``max_notional``).
 
-An iteration reports the combination of the sleeves' walk-forward trades. A
-holdout look develops every sleeve on ``[start, cutoff)`` and evaluates its frozen
-setting once on ``[cutoff, end)`` whatever the sleeve's own development status:
-the portfolio, not the sleeve, is the hypothesis. Reported holdout metrics come
-from the portfolio's returns after the cutoff alone; their weights use volatility
-estimated on the development trades before it.
+Iterations combine walk-forward trades. Each holdout evaluates all sleeves
+frozen on ``[start, cutoff)``, regardless of individual development status.
+Only portfolio returns in ``[cutoff, end)`` contribute to holdout metrics.
+Weights use volatility estimated from development trades.
 """
 
 from __future__ import annotations
@@ -34,6 +32,7 @@ import pandas as pd
 from fwbg.core.config import StrategyConfig
 from fwbg.data import config as data_config
 from fwbg.results import storage as results_storage
+from fwbg.utils import metrics as trade_metrics
 
 from .holdout import frozen_trades_after_cutoff
 from .process import process_symbol
@@ -287,7 +286,7 @@ def sign_permutation_p(values: np.ndarray, n: int = 5000, seed: int = 42) -> flo
 def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
     if len(returns) < 2 or returns.std() == 0:
         return {"trades": trades, "sharpe": None}
-    equity = (1 + returns).cumprod()
+    equity = trade_metrics.simulate_equity_from_returns(returns, 1.0)
     years = max((returns.index[-1] - returns.index[0]).days / 365.25, 1 / 365.25)
     slices = [
         chunk.sum() > 0
@@ -297,8 +296,8 @@ def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
     return {
         "trades": trades,
         "sharpe": float(returns.mean() / returns.std() * np.sqrt(252)),
-        "annual_return": round(float(equity.iloc[-1] ** (1 / years) - 1) * 100, 2),
-        "max_drawdown": round(float((1 - equity / equity.cummax()).max()), 4),
+        "annual_return": round(float(equity[-1] ** (1 / years) - 1) * 100, 2),
+        "max_drawdown": round(trade_metrics.compute_drawdown_from_equity(equity), 4),
         "win_rate": (
             round(float((returns[returns != 0] > 0).mean()), 4)
             if (returns != 0).any()

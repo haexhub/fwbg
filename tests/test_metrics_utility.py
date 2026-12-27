@@ -1,4 +1,5 @@
 """Tests for the consolidated trade-metrics utility module."""
+
 import math
 
 import pytest
@@ -75,3 +76,18 @@ def test_profit_factor_no_losses():
 
 def test_profit_factor_empty():
     assert profit_factor([]) == 0.0
+
+
+def test_first_loss_drawdown_matches_across_models():
+    import pandas as pd
+
+    from fwbg.optimization.sleeves import portfolio_metrics
+    from fwbg.portfolio.engine import summarize
+    from fwbg.simulation.trade import calculate_max_drawdown
+
+    dates = pd.date_range("2024-01-01", periods=3)
+    equity = pd.DataFrame({"trend": [100, 80, 100], "cash": 100}, index=dates)
+    returns = pd.Series([-0.20, 0.25], index=dates[1:])
+    assert calculate_max_drawdown([-1, 1], 0.2, 1.25) == pytest.approx(0.20)
+    assert summarize(equity)["trend"]["max_drawdown"] == pytest.approx(-0.20)
+    assert portfolio_metrics(returns, 2)["max_drawdown"] == pytest.approx(0.20)
