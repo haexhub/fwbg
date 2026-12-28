@@ -166,7 +166,7 @@ def format_terminal_output(result):
                     row["mae"],
                 ]
                 for label, row in groups.items()
-                if label != "stops"
+                if label not in {"stops", "reentry"}
             ]
             lines.append(
                 tabulate(
@@ -178,6 +178,10 @@ def format_terminal_output(result):
             )
             if "stops" in groups:
                 lines.append("Breakout stops " + json.dumps(groups["stops"]))
+            if "reentry" in groups:
+                lines.append(
+                    "One-shot post-stop re-entry " + json.dumps(groups["reentry"])
+                )
         return "\n".join(lines)
 
     # MFE/MAE Percentile Table

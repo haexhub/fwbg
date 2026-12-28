@@ -61,6 +61,41 @@ def test_stop_and_target_same_bar_do_not_prove_recovery(tmp_path, horizon, expec
     }
 
 
+@pytest.mark.parametrize("direction", ["long", "short"])
+def test_one_shot_reentry_waits_for_close_recovery_then_uses_shared_barrier_path(
+    tmp_path, direction
+):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    rows = [(100, 101, 99, 100)] * 13 + [
+        (101, 102, 100, 102),  # breakout decision
+        (104, 105, 101, 103),  # next-open entry, then initial stop
+        (103, 104, 102, 104),  # later close recovers the original entry
+        (104, 108, 103, 107),  # next-open re-entry reaches its target
+        (107, 108, 106, 107),
+    ]
+    if direction == "short":
+        rows = [(200 - o, 200 - low, 200 - h, 200 - c) for o, h, low, c in rows]
+    frame = pd.DataFrame(rows, columns=list("OHLC"))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(rows), freq="h"))
+    frame.to_csv(path, index=False)
+
+    result = analyze_asset(
+        str(path),
+        max_bars=4,
+        event_study=EventStudy(3, 0.25, 1, 1.5, reentry_after_stop=True),
+    )
+
+    assert result["groups"][direction]["reentry"] == {
+        "initial_stops": 1,
+        "reentry_signals": 1,
+        "target": 1,
+        "second_stop": 0,
+        "unresolved": 0,
+        "target_rate": 1.0,
+    }
+    assert "One-shot post-stop re-entry" in format_terminal_output(result)
+
+
 @pytest.mark.parametrize("horizon", [1, 100])
 def test_unusable_windows_produce_no_estimates(tmp_path, horizon):
     path = tmp_path / "TEST_HOUR_1.csv"

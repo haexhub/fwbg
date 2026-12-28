@@ -140,6 +140,11 @@ def test_registered_event_window_and_fingerprint(tmp_path, gated):
         "10",
         "--max-bars",
         "3",
+        "--stop-atr",
+        "1.0",
+        "--target-atr",
+        "1.5",
+        "--reentry-after-stop",
     ]
     run_analyze(args)
     reports = out / "S-0007"
@@ -147,6 +152,8 @@ def test_registered_event_window_and_fingerprint(tmp_path, gated):
     first = json.loads(report.read_text())
     assert first["window"]["end"] == CUTOFF
     assert first["groups"]["long"]["reference"]["count"] == 29 * 24 - 13 - 3
+    assert first["event"]["reentry_after_stop"] is True
+    assert "reentry" in first["groups"]["long"]
     assert "suggested_grid" not in first
     with pytest.raises(SystemExit):
         run_analyze(args)
@@ -172,6 +179,7 @@ def test_registered_event_window_and_fingerprint(tmp_path, gated):
         ["--event-lookback", "2", "--near-atr", "nan"],
         ["--event-lookback", "2", "--max-bars", "0"],
         ["--event-lookback", "2", "--stop-atr", "1"],
+        ["--event-lookback", "2", "--reentry-after-stop"],
     ],
 )
 def test_invalid_event_rejected_before_registration(tmp_path, gated, options):
