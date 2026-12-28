@@ -112,7 +112,7 @@ class StructuralRRExitStrategy(BaseExitStrategy):
             r_multiple = float(resolved.get("r_multiple", r_multiple))
         if "r_multiple" in kwargs:
             r_multiple = float(kwargs["r_multiple"])
-        timeout_bars = resolved.get("timeout_bars", timeout_bars)
+        timeout_bars = kwargs.get("timeout_bars", timeout_bars)
         stop_multiplier = float(resolved.get("stop_multiplier", 1.0))
         target_multiplier = resolved.get("target_multiplier")
         if target_multiplier is not None:

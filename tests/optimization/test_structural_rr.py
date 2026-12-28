@@ -96,17 +96,19 @@ def test_compute_targets_reads_custom_distances_from_grid_params_extra(monkeypat
     def fake_kernel(opn, cls, high, low, targets, stops, *args, **kwargs):
         captured["targets"] = targets.copy()
         captured["stops"] = stops.copy()
+        captured["timeout_bars"] = args[3]
         return np.zeros(1), np.zeros(1)
 
     monkeypatch.setattr(module, "compute_targets_numba", fake_kernel)
     params = SimpleNamespace(
         tp_value=1.0,
-        timeout_bars=None,
+        timeout_bars=20,
         extra={
             "sl_dist_column_long": "range_long",
             "sl_dist_column_short": "range_short",
             "stop_multiplier": 1.5,
             "target_multiplier": 2.0,
+            "timeout_bars": 10,
         },
     )
 
@@ -114,6 +116,7 @@ def test_compute_targets_reads_custom_distances_from_grid_params_extra(monkeypat
 
     assert captured["stops"] == pytest.approx([0.03])
     assert captured["targets"] == pytest.approx([0.04])
+    assert captured["timeout_bars"] == 20
 
 
 def test_grid_r_multiple_matches_trade_distance_resolution(monkeypatch):
