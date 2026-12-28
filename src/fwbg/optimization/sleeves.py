@@ -278,29 +278,27 @@ def sign_permutation_p(values: np.ndarray, n: int = 5000, seed: int = 42) -> flo
 
 
 def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
-    if len(returns) < 2 or returns.std() == 0:
+    """Compound daily returns over calendar days, including both endpoints."""
+    if returns.empty:
         return {"trades": trades, "sharpe": None}
     equity = trade_metrics.simulate_equity_from_returns(returns, 1.0)
-    years = max((returns.index[-1] - returns.index[0]).days / 365.25, 1 / 365.25)
+    years = ((returns.index[-1] - returns.index[0]).days + 1) / 365.25
+    deviation = returns.std()
     with np.errstate(over="ignore"):
         annual = (
             (np.power(equity[-1], 1 / years) - 1) * 100 if min(equity) >= 0 else np.nan
         )
-    slices = [
-        chunk.sum() > 0
-        for chunk in np.array_split(returns.to_numpy(), SLICES)
-        if len(chunk)
-    ]
+    chunks = np.array_split(returns.to_numpy(), SLICES)
+    slices = [chunk.sum() > 0 for chunk in chunks if len(chunk)]
+    active = returns[returns != 0]
     return {
         "trades": trades,
-        "sharpe": float(returns.mean() / returns.std() * np.sqrt(252)),
+        "sharpe": float(returns.mean() / deviation * np.sqrt(252))
+        if deviation > 0 and returns.nunique() > 1
+        else None,
         "annual_return": round(float(annual), 2) if np.isfinite(annual) else None,
         "max_drawdown": round(trade_metrics.compute_drawdown_from_equity(equity), 4),
-        "win_rate": (
-            round(float((returns[returns != 0] > 0).mean()), 4)
-            if (returns != 0).any()
-            else None
-        ),
+        "win_rate": round(float((active > 0).mean()), 4) if len(active) else None,
         "p_value": sign_permutation_p(returns.resample("ME").sum().to_numpy()),
         "fold_stability": float(np.mean(slices)),
         "test_period_years": round(years, 2),
@@ -439,7 +437,7 @@ def _assemble(
     status = (
         "ok" if p_value is not None and p_value < SIGNIFICANCE else "not_significant"
     )
-    if metrics.get("sharpe") is None:
+    if returns.empty or not counts:
         status = "no_unified_trades"
     result.update(
         status=status,

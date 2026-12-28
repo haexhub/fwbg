@@ -111,7 +111,29 @@ def test_annualization_overflow_preserves_drawdown():
     import pandas as pd
     from fwbg.optimization.sleeves import portfolio_metrics
 
-    returns = pd.Series([2.1, 1.5], index=pd.date_range("2024-01-01", periods=2))
+    returns = pd.Series([10.0, 10.5], index=pd.date_range("2024-01-01", periods=2))
     result = portfolio_metrics(returns, 2)
     assert result["annual_return"] is None
     assert result["max_drawdown"] == 0
+
+
+def test_daily_period_includes_first_compounded_return():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([0.005, 0.006], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["annual_return"] == round(
+        ((1.005 * 1.006) ** (365.25 / 2) - 1) * 100, 2
+    )
+
+
+def test_constant_losses_preserve_metrics():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([-0.1, -0.1], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["sharpe"] is None
+    assert result["max_drawdown"] == pytest.approx(0.19)
+    assert result["win_rate"] == 0

@@ -138,3 +138,29 @@ def test_windowed_epoch_timestamps(tmp_path, factor):
         str(path), max_bars=2, event_study=EventStudy(3), end_date="2024-01-02"
     )
     assert report["groups"]["long"]["reference"]["count"] == 9
+
+
+@pytest.mark.parametrize("factor", [1, 1000])
+def test_headerless_epoch_preserves_first_bar(tmp_path, factor):
+    from fwbg.data.loader import load_data_aligned
+
+    path = tmp_path / "TEST_HOUR_1.csv"
+    path.write_text(
+        f"{1704067200 * factor},100,101,99,100,5\n{1704070800 * factor},101,102,100,101,6\n"
+    )
+    for strict in (False, True):
+        bars = load_data_aligned(str(path), require_ohlc=strict)
+        assert bars.index.tolist() == list(
+            pd.date_range("2024-01-01", periods=2, freq="h")
+        )
+
+
+def test_windowed_close_only_still_loads(tmp_path):
+    from fwbg.data.loader import load_data_aligned
+
+    path = tmp_path / "TEST_HOUR_1.csv"
+    path.write_text("Time,Close\n2024-01-01,100\n2024-01-02,101\n")
+    bars = load_data_aligned(str(path), end_date="2024-01-02")
+    assert bars["C"].tolist() == [100]
+    with pytest.raises(ValueError, match="observed OHLC"):
+        load_data_aligned(str(path), end_date="2024-01-02", require_ohlc=True)

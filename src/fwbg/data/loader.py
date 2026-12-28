@@ -24,7 +24,13 @@ def _has_header(path):
         # Kein Header hat Datum wie "2024-01-01" oder Zahl
         # Datum erkennen: enthält "-" und besteht aus digits/hyphens
         is_date = "-" in first_col and all(c in "0123456789- :" for c in first_col)
-        return not is_date  # Hat Header wenn NICHT Datum
+        if is_date:
+            return False
+        try:
+            # Epoch seconds or milliseconds, not a row number.
+            return not (float(first_col.strip('"')) > 1e9)
+        except ValueError:
+            return True
 
 
 def _validate_ohlc(df, path):
@@ -197,7 +203,7 @@ def load_data_aligned(
 
         if windowed:
             df = apply_date_window(df, start_date, end_date).copy()
-            for column in ("O", "H", "L", "C", "V"):
+            for column in df.columns:
                 df[column] = pd.to_numeric(
                     df[column], errors="coerce" if column == "V" else "raise"
                 )
