@@ -296,3 +296,16 @@ def test_interrupted_event_cannot_import_or_tag_existing_results(register, tmp_p
     assert not trial.metrics
     assert (directory / "config.json").read_bytes() == before
     assert not read_pending(register)
+
+
+def test_diagnostic_flag_requires_boolean_and_defaults_for_old_markers(register, tmp_path):
+    run = make_pending(tmp_path / "run-1")
+    write_pending(register, run)
+    path = marker(register)
+    data = json.loads(path.read_text())
+    del data["diagnostic"]
+    path.write_text(json.dumps(data))
+    assert read_pending(register) == [run]
+    path.write_text(json.dumps({**data, "diagnostic": "false"}))
+    with pytest.raises(PendingError, match="diagnostic"):
+        read_pending(register)

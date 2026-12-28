@@ -189,7 +189,7 @@ def _record(
         # Keep the lock through publication so append_trial assigns this exact ID.
         root, produce = event_reports
         output = root.absolute() / card.id / next_trial_id(trials)
-        event_id = f"event-{uuid.uuid4().hex}"
+        event_id = run_id or f"event-{uuid.uuid4().hex}"
         pending = PendingRun(
             run_id=event_id,
             run_dir=output,
@@ -203,7 +203,7 @@ def _record(
         try:
             output.mkdir(parents=True, exist_ok=False)
             produce(output)
-            complete = True
+            complete = status is TrialStatus.OK
         except OSError as exc:
             raise ValueError(
                 f"Cannot create event reports under {output}: {exc}"

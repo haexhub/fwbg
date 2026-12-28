@@ -111,6 +111,9 @@ def _parse_marker(path: Path) -> PendingRun:
         raise ValueError(f"invalid pid {pid!r}")
     if not isinstance(host, str) or not host:
         raise ValueError(f"invalid host {host!r}")
+    diagnostic = record.get("diagnostic", False)
+    if not isinstance(diagnostic, bool):
+        raise ValueError(f"invalid diagnostic flag {diagnostic!r}")
     config = record["config"]
     if not isinstance(config, Mapping):
         raise ValueError(f"invalid config {config!r}")
@@ -121,7 +124,7 @@ def _parse_marker(path: Path) -> PendingRun:
         trial=Trial.from_json(json.dumps(record["trial"]), numbered=False),
         config=dict(config),
         host=host,
-        diagnostic=record.get("diagnostic", False),
+        diagnostic=diagnostic,
     )
 
 

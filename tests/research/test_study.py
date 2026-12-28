@@ -300,3 +300,14 @@ def test_study_cannot_import_holdout_even_without_metrics(gate_register):
     with pytest.raises(GateDenied, match="FWBG"):
         record(gate_register, {**CONFIG, "end_date": "2025-09-01"}, holdout=True)
     assert read_trials(gate_register / LEDGER_FILENAME) == []
+
+
+def test_event_reports_preserve_explicit_failure_and_run_id(gate_register, tmp_path):
+    trial = record(
+        gate_register,
+        failed=True,
+        run_id="event-test",
+        event_reports=(tmp_path / "out", lambda directory: None),
+    )
+    assert trial.status is TrialStatus.FAILED
+    assert trial.run_id == "event-test"
