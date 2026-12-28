@@ -1,6 +1,6 @@
 # Plugin Spec — structural_rr
 
-**Kind**: exit_strategy  •  **Version**: 0.1.0
+**Kind**: exit_strategy  •  **Version**: 1.2.0
 
 ## Capability
 
@@ -15,7 +15,7 @@ Exit strategy that reads a pre-computed structural stop-loss distance from indic
 - OHLC columns `O`, `H`, `L`, `C` from the dataframe.
 - Structural SL distance columns `sl_dist_column_long` (default `tpm_sl_dist_long`) and `sl_dist_column_short` (default `tpm_sl_dist_short`), typically produced by the `pullback_momentum` indicator.
 - `SimulationContext` fields: `spread`, `max_trade_bars`, `exit_params` (used by `resolve_distances`).
-- Optional grid `params` object with `tp_value` (→ r_multiple) and `timeout_bars` attributes.
+- Optional grid `params` object with `tp_value` (→ r_multiple), `timeout_bars`, and `extra` (exit parameters).
 
 ## Parameters
 
@@ -25,6 +25,8 @@ Exit strategy that reads a pre-computed structural stop-loss distance from indic
 - `min_tp_pips` (int, default=10): Minimum TP distance in pips (spread multiples). Floor for very tight structures.
 - `min_sl_pips` (int, default=5): Minimum SL distance in pips (spread multiples). Floor for very tight structures.
 - `timeout_bars` (int, default=None): Close trade after N bars if TP/SL not hit. None = no timeout.
+- `stop_multiplier` (float, default=1): Scale the structural stop distance independently.
+- `target_multiplier` (float, default=None): When set, scale the original structural distance for TP independently of `stop_multiplier`; otherwise TP uses the scaled stop times `r_multiple`.
 
 ## Outputs
 
@@ -39,7 +41,8 @@ Exit strategy that reads a pre-computed structural stop-loss distance from indic
 - AC-002: Take-profit distance is computed as `sl_dist * r_multiple` on a per-bar basis.
 - AC-003: Enforces a minimum SL distance of `ctx.spread * min_sl_pips` and a minimum TP distance of `ctx.spread * min_tp_pips` as floors.
 - AC-004: Delegates the actual TP/SL simulation to `compute_targets_numba` using OHLC arrays, `ctx.spread`, half-spread slippage, and `ctx.max_trade_bars` (with optional `timeout_bars`).
-- AC-005: Parameter resolution order: `params.tp_value` (grid) → `kwargs['r_multiple']` overrides for `r_multiple`; `kwargs` overrides for column names and pip floors; default `r_multiple = 2.0`.
+- AC-005: `compute_targets` reads exit parameters from `params.extra`, with explicit kwargs taking precedence; `params.tp_value` sets `r_multiple` and `params.timeout_bars` sets the timeout. Defaults remain `r_multiple = 2.0`, `stop_multiplier = 1.0`, and no explicit target multiplier.
+- AC-010: The stop distance is `base structural distance × stop_multiplier`; when `target_multiplier` is set, target distance is `base structural distance × target_multiplier`, independent of the stop multiplier. When unset, target distance remains `scaled stop × r_multiple`.
 - AC-006: `resolve_distances` uses `tp` as the R multiple (falling back to 2.0 when falsy) and ignores the `sl` argument, reading column/floor settings from `ctx.exit_params`.
 - AC-007: Cache key is formed as `structural_rr_r{r_multiple}_to{timeout_bars or 'none'}`.
 - AC-009: Labels whose TP/SL/timeout window is cut by the end of the data, and the last bar, are NaN (`nan_incomplete`), not losses; training drops them. The fill follows `exit_params['entry_delay']` (default 1: next open, 0: signal bar close), as in the trade evaluator.

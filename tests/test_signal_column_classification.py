@@ -240,11 +240,20 @@ def test_calendar_indicators_keep_their_signals_in_the_pool(name):
     assert found["signals"] and set(found["signals"]) == set(found["calendar"])
 
 
-def test_opening_range_declares_breakouts_and_retests_only():
+def test_opening_range_declares_breakouts_retests_and_first_break_events():
     signals = probe("opening_range")["signals"]
     assert signals
     assert all(
-        c.endswith(("_breakout_up", "_breakout_down", "_retest_bull", "_retest_bear"))
+        c.endswith(
+            (
+                "_breakout_up",
+                "_breakout_down",
+                "_breakout_first_up",
+                "_breakout_first_down",
+                "_retest_bull",
+                "_retest_bear",
+            )
+        )
         for c in signals
     )
     # the structural levels are NaN while the range forms: known before the bar opens

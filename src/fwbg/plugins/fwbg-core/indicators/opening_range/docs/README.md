@@ -32,6 +32,8 @@ For each session hour `HH` in the `sessions` list (default: 00, 08, 13, 14), the
 | `orb_sHH_position` | Position of close within the session opening range (0-1 scale). |
 | `orb_sHH_breakout_up` | Binary flag: close is above the session opening range high. |
 | `orb_sHH_breakout_down` | Binary flag: close is below the session opening range low. |
+| `orb_sHH_breakout_first_up` | One-bar event when the session's first range break is upward. |
+| `orb_sHH_breakout_first_down` | One-bar event when the session's first range break is downward. |
 | `orb_sHH_range_vs_atr` | Session opening range divided by ATR. |
 
 With default sessions `[0, 8, 13, 14]`, this produces 20 session features:

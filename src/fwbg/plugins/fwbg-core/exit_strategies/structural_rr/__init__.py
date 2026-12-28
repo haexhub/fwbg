@@ -14,6 +14,7 @@ The r_multiple is the primary optimization parameter and maps to `tp_value` in
 the grid system (set "tp": <value> in the exit strategy config params).
 """
 
+from math import isfinite
 from typing import Tuple, TYPE_CHECKING
 
 import numpy as np
@@ -45,6 +46,8 @@ class StructuralRRExitStrategy(BaseExitStrategy):
         min_sl_distance: float,
         r_multiple: float,
         min_tp_distance: float,
+        stop_multiplier: float = 1.0,
+        target_multiplier: float | None = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Merge long/short SL columns into per-bar arrays and derive TP.
 
@@ -65,9 +68,25 @@ class StructuralRRExitStrategy(BaseExitStrategy):
         )
 
         sl_dist = np.where(~np.isnan(sl_long_raw), sl_long_raw, sl_short_raw)
-        sl_dist = np.nan_to_num(sl_dist, nan=min_sl_distance)
-        sl_dist = np.maximum(sl_dist, min_sl_distance)
-        tp_dist = np.maximum(sl_dist * r_multiple, min_tp_distance)
+        if not isfinite(stop_multiplier) or stop_multiplier <= 0:
+            raise ValueError("stop_multiplier must be positive and finite")
+        if not isfinite(r_multiple) or r_multiple <= 0:
+            raise ValueError("r_multiple must be positive and finite")
+        if target_multiplier is not None and (
+            not isfinite(target_multiplier) or target_multiplier <= 0
+        ):
+            raise ValueError("target_multiplier must be positive and finite")
+        sl_dist = np.maximum(
+            np.nan_to_num(sl_dist, nan=min_sl_distance), min_sl_distance
+        )
+        base_dist = sl_dist
+        sl_dist = base_dist * stop_multiplier
+        tp_dist = (
+            sl_dist * r_multiple
+            if target_multiplier is None
+            else base_dist * target_multiplier
+        )
+        tp_dist = np.maximum(tp_dist, min_tp_distance)
         return tp_dist, sl_dist
 
     def compute_targets(
@@ -79,6 +98,8 @@ class StructuralRRExitStrategy(BaseExitStrategy):
         **kwargs,
     ) -> Tuple[np.ndarray, np.ndarray]:
         # --- Parameter resolution: grid params override kwargs ---
+        grid_extra = getattr(params, "extra", None) if params is not None else None
+        resolved = {**(grid_extra or {}), **kwargs}
         r_multiple = 2.0
         timeout_bars = None
 
@@ -87,16 +108,27 @@ class StructuralRRExitStrategy(BaseExitStrategy):
                 r_multiple = float(params.tp_value)
             timeout_bars = getattr(params, "timeout_bars", None)
 
-        r_multiple = float(kwargs.get("r_multiple", r_multiple))
-        timeout_bars = kwargs.get("timeout_bars", timeout_bars)
+        r_multiple = float(resolved.get("r_multiple", r_multiple))
+        timeout_bars = resolved.get("timeout_bars", timeout_bars)
+        stop_multiplier = float(resolved.get("stop_multiplier", 1.0))
+        target_multiplier = resolved.get("target_multiplier")
+        if target_multiplier is not None:
+            target_multiplier = float(target_multiplier)
 
-        sl_col_long = kwargs.get("sl_dist_column_long", "tpm_sl_dist_long")
-        sl_col_short = kwargs.get("sl_dist_column_short", "tpm_sl_dist_short")
-        min_sl_distance = ctx.spread * int(kwargs.get("min_sl_pips", 5))
-        min_tp_distance = ctx.spread * int(kwargs.get("min_tp_pips", 10))
+        sl_col_long = resolved.get("sl_dist_column_long", "tpm_sl_dist_long")
+        sl_col_short = resolved.get("sl_dist_column_short", "tpm_sl_dist_short")
+        min_sl_distance = ctx.spread * int(resolved.get("min_sl_pips", 5))
+        min_tp_distance = ctx.spread * int(resolved.get("min_tp_pips", 10))
 
         tp_dist_arr, sl_dist_arr = self._build_sl_tp_arrays(
-            df, sl_col_long, sl_col_short, min_sl_distance, r_multiple, min_tp_distance
+            df,
+            sl_col_long,
+            sl_col_short,
+            min_sl_distance,
+            r_multiple,
+            min_tp_distance,
+            stop_multiplier,
+            target_multiplier,
         )
 
         opn_v = df["O"].to_numpy(dtype=np.float64, copy=False)
@@ -144,21 +176,38 @@ class StructuralRRExitStrategy(BaseExitStrategy):
         sl_col_short = ep.get("sl_dist_column_short", "tpm_sl_dist_short")
         min_sl_distance = ctx.spread * int(ep.get("min_sl_pips", 5))
         min_tp_distance = ctx.spread * int(ep.get("min_tp_pips", 10))
+        stop_multiplier = float(ep.get("stop_multiplier", 1.0))
+        target_multiplier = ep.get("target_multiplier")
+        if target_multiplier is not None:
+            target_multiplier = float(target_multiplier)
 
         return self._build_sl_tp_arrays(
-            df, sl_col_long, sl_col_short, min_sl_distance, r_multiple, min_tp_distance
+            df,
+            sl_col_long,
+            sl_col_short,
+            min_sl_distance,
+            r_multiple,
+            min_tp_distance,
+            stop_multiplier,
+            target_multiplier,
         )
 
     def get_cache_key(self, params: dict) -> str:
         r = params.get("r_multiple", 2.0)
+        stop = params.get("stop_multiplier", 1.0)
+        target = params.get("target_multiplier")
         timeout = params.get("timeout_bars")
         timeout_str = str(timeout) if timeout else "none"
-        return f"structural_rr_r{r}_to{timeout_str}"
+        if stop == 1.0 and target is None:
+            return f"structural_rr_r{r}_to{timeout_str}"
+        return f"structural_rr_r{r}_sl{stop}_tp{target}_to{timeout_str}"
 
     @classmethod
     def get_default_params(cls) -> dict:
         return {
             "r_multiple": 2.0,
+            "stop_multiplier": 1.0,
+            "target_multiplier": None,
             "sl_dist_column_long": "tpm_sl_dist_long",
             "sl_dist_column_short": "tpm_sl_dist_short",
             "min_tp_pips": 10,
@@ -179,6 +228,22 @@ class StructuralRRExitStrategy(BaseExitStrategy):
                 "min": 0.5,
                 "max": 5.0,
                 "step": 0.5,
+            },
+            "stop_multiplier": {
+                "type": "float",
+                "default": 1.0,
+                "description": "Scale the structural stop distance without changing an explicitly configured target distance.",
+                "min": 0.1,
+                "max": 5.0,
+                "step": 0.1,
+            },
+            "target_multiplier": {
+                "type": "float",
+                "default": None,
+                "description": "Optional target distance as a multiple of the original structural stop. When unset, target remains the scaled stop multiplied by r_multiple.",
+                "min": 0.1,
+                "max": 10.0,
+                "step": 0.1,
             },
             "sl_dist_column_long": {
                 "type": "string",

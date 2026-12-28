@@ -25,7 +25,7 @@
       "src/fwbg/pipeline/registry.py": 601,
       "src/fwbg/plugins/fwbg-core/indicators/adversarial_validation/tests.py": 654,
       "src/fwbg/plugins/fwbg-core/indicators/balance_zones/tests.py": 624,
-      "src/fwbg/plugins/fwbg-core/indicators/opening_range/__init__.py": 1067,
+      "src/fwbg/plugins/fwbg-core/indicators/opening_range/__init__.py": 1066,
       "src/fwbg/plugins/fwbg-core/indicators/opening_range/tests.py": 2634,
       "src/fwbg/plugins/fwbg-core/indicators/previous_day_levels/__init__.py": 943,
       "src/fwbg/plugins/fwbg-core/indicators/previous_day_levels/tests.py": 1882,
