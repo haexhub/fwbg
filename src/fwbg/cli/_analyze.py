@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 from fwbg_sdk.enums import Timeframe
 
@@ -136,11 +137,23 @@ Examples:
         if study is not None:
             config.pop("exit_strategies")
             config.update(analysis="range_breakout", event=asdict(study), atr_period=14)
-        trial, window = _record_analysis(args, config, files)
-        if study is not None:
-            args.output_dir = os.path.join(
-                args.output_dir, trial.strategy, trial.trial_id
+
+            def produce(output: Path, allowed: dict[str, str | None]) -> None:
+                _write_reports(
+                    files,
+                    output,
+                    exit_strategy,
+                    exit_params,
+                    args.max_bars,
+                    allowed,
+                    study,
+                )
+
+            _record_analysis(
+                args, config, files, event_reports=(Path(args.output_dir), produce)
             )
+            return
+        _, window = _record_analysis(args, config, files)
     else:
         print(
             f"Warning: {GATE_ENV}=off - this analysis is neither gated nor recorded",
@@ -148,6 +161,26 @@ Examples:
         )
     os.makedirs(args.output_dir, exist_ok=True)
 
+    _write_reports(
+        files,
+        Path(args.output_dir),
+        exit_strategy,
+        exit_params,
+        args.max_bars,
+        window,
+        study,
+    )
+
+
+def _write_reports(
+    files: list[str],
+    output: Path,
+    exit_strategy: str,
+    exit_params: dict,
+    max_bars: int,
+    window: dict[str, str | None],
+    study: EventStudy | None,
+) -> None:
     for data_file in files:
         symbol = os.path.basename(data_file).replace(".csv", "")
         print(f"\n{'=' * 60}")
@@ -158,7 +191,7 @@ Examples:
             data_file,
             exit_strategy,
             exit_params,
-            args.max_bars,
+            max_bars,
             window["start_date"],
             window["end_date"],
             event_study=study,
@@ -166,12 +199,12 @@ Examples:
         print(format_terminal_output(result))
 
         suffix = ".events.json" if study else ".json"
-        out_path = os.path.join(args.output_dir, symbol + suffix)
+        out_path = os.path.join(output, symbol + suffix)
         write_json(result, out_path)
         print(f"\n  -> {out_path}")
 
 
-def _record_analysis(args, config, files):
+def _record_analysis(args, config, files, *, event_reports=None):
     """Put the analysis on record before it reads data; return the trial and its window.
 
     Exits with 2 if the register refuses it (see :func:`record_analysis`).
@@ -183,6 +216,7 @@ def _record_analysis(args, config, files):
             [_file_symbol(path) for path in files],
             args.note,
             reason=args.reason,
+            event_reports=event_reports,
         )
     except GateDenied as exc:
         print("Research gate refused the analysis:", file=sys.stderr)

@@ -178,3 +178,31 @@ def test_invalid_event_rejected_before_registration(tmp_path, gated, options):
     with pytest.raises(SystemExit):
         analyze(tmp_path, "--research-id", "S-0007", "--note", "event", *options)
     assert not read_trials(gated / LEDGER_FILENAME)
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision):
+    from fwbg.research.ledger import TrialStatus
+    from fwbg.research.pending import read_pending
+
+    report = tmp_path / "out/S-0007/T-000001/EURUSD_HOUR_1.events.json"
+    if collision:
+        report.parent.mkdir(parents=True)
+        report.write_text("other register")
+    else:
+        (tmp_path / "EURUSD_HOUR_1.csv").write_text("Time,Close\n2025-04-01,101\n")
+    with pytest.raises((ValueError, SystemExit, FileExistsError)):
+        analyze(
+            tmp_path,
+            "--research-id",
+            "S-0007",
+            "--note",
+            "event",
+            "--event-lookback",
+            "10",
+        )
+    (trial,) = read_trials(gated / LEDGER_FILENAME)
+    assert trial.status is TrialStatus.FAILED and not trial.metrics
+    assert read_pending(gated) == []
+    if collision:
+        assert report.read_text() == "other register"

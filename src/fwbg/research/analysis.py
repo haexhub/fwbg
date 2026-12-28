@@ -8,7 +8,8 @@ a duplicate whichever path ran it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from fwbg.api.workspace import get_research_dir
@@ -78,6 +79,9 @@ def record_analysis(
     symbols: Sequence[str],
     note: str | None,
     reason: str | None = None,
+    *,
+    event_reports: tuple[Path, Callable[[Path, dict[str, str | None]], None]]
+    | None = None,
 ) -> tuple[Trial, dict[str, str | None]]:
     """Record the analysis as a trial and return it with the window it may read.
 
@@ -96,11 +100,21 @@ def record_analysis(
     config = dict(config)
     if "end_date" not in config:
         config["end_date"] = _holdout_cutoff(research_id)
-    trial = register_trial(research_id, config, symbols, {}, note or "", reason=reason)
-    return trial, {
-        "start_date": config.get("start_date"),
-        "end_date": config["end_date"],
-    }
+    window = {"start_date": config.get("start_date"), "end_date": config["end_date"]}
+    reports = None
+    if event_reports is not None:
+        root, produce = event_reports
+        reports = (root, lambda path: produce(path, window))
+    trial = register_trial(
+        research_id,
+        config,
+        symbols,
+        {},
+        note or "",
+        reason=reason,
+        event_reports=reports,
+    )
+    return trial, window
 
 
 def _holdout_cutoff(research_id: str) -> str:

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+import os
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -24,11 +26,12 @@ from fwbg.research.ledger import (
     Trial,
     TrialStatus,
     append_trial,
+    next_trial_id,
     read_trials,
     readable_line,
 )
 from fwbg.research.legacy import run_code, run_window
-from fwbg.research.pending import PendingError
+from fwbg.research.pending import PendingError, PendingRun, finish, write_pending
 from fwbg.research.repo import (
     REGISTER_PATHS,
     ResearchRepoError,
@@ -58,6 +61,7 @@ def register_trial(
     run_id: str | None = None,
     research_dir: Path | None = None,
     holdout: bool = False,
+    event_reports: tuple[Path, Callable[[Path], None]] | None = None,
 ) -> Trial:
     """Keep the legacy signature so old callers receive an actionable refusal."""
     if holdout or not isinstance(metrics, Mapping) or metrics:
@@ -74,7 +78,7 @@ def register_trial(
     code = run_code({"git": get_git_info(source_dir())})
     try:
         with register_lock(research_dir):
-            return _record(research_dir, request, status, run_id, code)
+            return _record(research_dir, request, status, run_id, code, event_reports)
     except (OSError, CardError, LedgerError, PendingError, ResearchRepoError) as exc:
         # ponytail: an OSError while append_trial flushes its line reports the register
         # unreadable although the trial may be stored; check `research show` before retrying.
@@ -139,6 +143,7 @@ def _record(
     status: TrialStatus,
     run_id: str | None,
     code: Mapping[str, Any],
+    event_reports: tuple[Path, Callable[[Path], None]] | None,
 ) -> Trial:
     record_stale(
         research_dir
@@ -179,15 +184,47 @@ def _record(
     except ValueError as exc:
         message = f"trial cannot be stored: {exc}"
         raise GateDenied([Denial(DenialCode.INVALID_CONFIG, message)]) from exc
+    config = canonical_config(metadata, request.symbols)
+    if event_reports is not None:
+        # Keep the lock through publication so append_trial assigns this exact ID.
+        root, produce = event_reports
+        output = root.absolute() / card.id / next_trial_id(trials)
+        event_id = f"event-{uuid.uuid4().hex}"
+        pending = PendingRun(
+            run_id=event_id,
+            run_dir=output,
+            pid=os.getpid(),
+            trial=replace(trial, run_id=event_id, status=TrialStatus.FAILED),
+            config=config,
+            diagnostic=True,
+        )
+        write_pending(research_dir, pending)
+        complete = False
+        try:
+            output.mkdir(parents=True, exist_ok=False)
+            produce(output)
+            complete = True
+        except OSError as exc:
+            raise ValueError(
+                f"Cannot create event reports under {output}: {exc}"
+            ) from exc
+        finally:
+            stored = finish(research_dir, pending, reports_complete=complete)
+            _commit(research_dir, stored)
+        return stored
     # Config first: the ledger must never name a fingerprint without its config.
-    store_config(
-        research_dir, decision.fingerprint, canonical_config(metadata, request.symbols)
-    )
+    store_config(research_dir, decision.fingerprint, config)
     stored = append_trial(research_dir / LEDGER_FILENAME, trial)
+    _commit(research_dir, stored)
+    return stored
+
+
+def _commit(research_dir: Path, stored: Trial) -> None:
     try:
         commit_register(
-            research_dir, REGISTER_PATHS, f"trial {stored.trial_id}: {card.id} study"
+            research_dir,
+            REGISTER_PATHS,
+            f"trial {stored.trial_id}: {stored.strategy} study",
         )
     except ResearchRepoError as exc:
         warn_uncommitted(str(stored.trial_id), exc)
-    return stored

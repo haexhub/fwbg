@@ -284,3 +284,15 @@ def test_failing_tag_of_a_recovered_run_only_logs(register, tmp_path, caplog):
     assert ledger(register) == [trial]
     assert not marker(register).exists()
     assert "could not tag run run-1" in caplog.text
+
+
+def test_interrupted_event_cannot_import_or_tag_existing_results(register, tmp_path):
+    directory = make_run(tmp_path, "other", symbols={"GOLD": {"sharpe": 2.0}})
+    before = (directory / "config.json").read_bytes()
+    run = replace(make_pending(directory, pid=dead_pid()), diagnostic=True)
+    write_pending(register, run)
+    trial, = recover_stale(register)
+    assert trial.status is TrialStatus.FAILED
+    assert not trial.metrics
+    assert (directory / "config.json").read_bytes() == before
+    assert not read_pending(register)

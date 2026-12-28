@@ -19,7 +19,7 @@ from fwbg.research.fingerprint import DIGEST_RE
 
 LEDGER_FILENAME = "trials.jsonl"
 TRIAL_ID_PREFIX = "T-"
-# Canonical ids only (as _next_id writes them): six digits, more only without padding.
+# Canonical ids only (as next_trial_id writes them): six digits, more only without padding.
 TRIAL_ID_RE = re.compile(r"T-(?:[0-9]{6}|[1-9][0-9]{6,})")
 _FIELDS = frozenset(
     {
@@ -104,7 +104,9 @@ class Trial:
             "window": dict(self.window),
             "note": self.note,
             "reason": self.reason,
-            "metrics": {symbol: dict(values) for symbol, values in self.metrics.items()},
+            "metrics": {
+                symbol: dict(values) for symbol, values in self.metrics.items()
+            },
         }
         # ASCII only: raw U+2028/U+2029/NEL would be line breaks to other readers.
         return json.dumps(record, allow_nan=False)
@@ -129,7 +131,9 @@ class Trial:
         if missing:
             raise LedgerError(f"missing keys: {', '.join(missing)}")
         if not numbered and record["trial"] is not None:
-            raise LedgerError(f"trial: expected null before the append, got {record['trial']!r}")
+            raise LedgerError(
+                f"trial: expected null before the append, got {record['trial']!r}"
+            )
         return cls(
             trial_id=_trial_id(record["trial"]) if numbered else None,
             strategy=_strategy(record["strategy"]),
@@ -138,7 +142,9 @@ class Trial:
             status=_choice(TrialStatus, record["status"], "status"),
             ts=_text(record["ts"], "ts"),
             fingerprint=_digest(record["fingerprint"], "fingerprint"),
-            fingerprint_version=_integer(record["fingerprint_version"], "fingerprint_version"),
+            fingerprint_version=_integer(
+                record["fingerprint_version"], "fingerprint_version"
+            ),
             criteria_hash=_digest(record["criteria_hash"], "criteria_hash"),
             holdout_cutoff=_iso_date(record["holdout_cutoff"], "holdout_cutoff"),
             code=_object(record["code"], "code"),
@@ -175,7 +181,9 @@ def append_trial(ledger_path: Path, trial: Trial) -> Trial:
         LedgerError: If the ledger is missing or unreadable.
     """
     if trial.trial_id is not None:
-        raise ValueError("append_trial assigns trial ids; got a trial that already has one")
+        raise ValueError(
+            "append_trial assigns trial ids; got a trial that already has one"
+        )
     try:
         descriptor = os.open(ledger_path, os.O_RDWR | os.O_APPEND)
     except FileNotFoundError as exc:
@@ -188,7 +196,7 @@ def append_trial(ledger_path: Path, trial: Trial) -> Trial:
     with os.fdopen(descriptor, "r+b") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         text = _decode(handle.read())
-        stored = replace(trial, trial_id=_next_id(_parse(text)))
+        stored = replace(trial, trial_id=next_trial_id(_parse(text)))
         line = readable_line(stored)
         repair = "\n" if text and not text.endswith("\n") else ""
         handle.write((repair + line + "\n").encode("ascii"))
@@ -265,8 +273,10 @@ def _parse(text: str) -> list[Trial]:
     return trials
 
 
-def _next_id(trials: list[Trial]) -> str:
-    numbers = [int(t.trial_id.removeprefix(TRIAL_ID_PREFIX)) for t in trials if t.trial_id]
+def next_trial_id(trials: list[Trial]) -> str:
+    numbers = [
+        int(t.trial_id.removeprefix(TRIAL_ID_PREFIX)) for t in trials if t.trial_id
+    ]
     return f"{TRIAL_ID_PREFIX}{max(numbers, default=0) + 1:06d}"
 
 
@@ -310,7 +320,9 @@ def _choice(enum: type[_E], value: object, field_name: str) -> _E:
 
 def _digest(value: object, field_name: str) -> str:
     if not isinstance(value, str) or not DIGEST_RE.fullmatch(value):
-        raise LedgerError(f"{field_name}: expected sha256:<64 hex digits>, got {value!r}")
+        raise LedgerError(
+            f"{field_name}: expected sha256:<64 hex digits>, got {value!r}"
+        )
     return value
 
 
@@ -339,14 +351,19 @@ def _object(value: object, field_name: str) -> dict[str, Any]:
 def _window(value: object) -> dict[str, str | None]:
     window = _object(value, "window")
     if window.keys() != _WINDOW_FIELDS:
-        raise LedgerError(f"window: expected exactly start and end, got {sorted(window)}")
-    return {key: _optional_text(bound, f"window.{key}") for key, bound in window.items()}
+        raise LedgerError(
+            f"window: expected exactly start and end, got {sorted(window)}"
+        )
+    return {
+        key: _optional_text(bound, f"window.{key}") for key, bound in window.items()
+    }
 
 
 def _metrics(value: object) -> dict[str, dict[str, float | int | None]]:
     symbols = _object(value, "metrics")
     return {
-        symbol: _metric_values(values, f"metrics.{symbol}") for symbol, values in symbols.items()
+        symbol: _metric_values(values, f"metrics.{symbol}")
+        for symbol, values in symbols.items()
     }
 
 
@@ -356,8 +373,12 @@ def _metric_values(value: object, field_name: str) -> dict[str, float | int | No
         if number is None:
             continue
         if isinstance(number, bool) or not isinstance(number, (int, float)):
-            raise LedgerError(f"{field_name}.{name}: expected a number or null, got {number!r}")
+            raise LedgerError(
+                f"{field_name}.{name}: expected a number or null, got {number!r}"
+            )
         # Ints are always finite; a float literal such as 1e400 parses to inf.
         if isinstance(number, float) and not math.isfinite(number):
-            raise LedgerError(f"{field_name}.{name}: expected a finite number, got {number!r}")
+            raise LedgerError(
+                f"{field_name}.{name}: expected a finite number, got {number!r}"
+            )
     return values
