@@ -27,7 +27,13 @@ from fwbg.research.pending import (
     write_pending,
 )
 from fwbg.research.repo import init_research_repo
-from tests.research.factories import CONFIG, dead_pid, make_pending, make_run, make_trial
+from tests.research.factories import (
+    CONFIG,
+    dead_pid,
+    make_pending,
+    make_run,
+    make_trial,
+)
 
 
 @pytest.fixture
@@ -135,7 +141,9 @@ def test_marker_with_invalid_config_is_a_pending_error(register, tmp_path, confi
 
 
 def test_marker_from_another_host_counts_as_alive(register, tmp_path):
-    write_pending(register, make_pending(tmp_path / "results" / "run-1", pid=dead_pid()))
+    write_pending(
+        register, make_pending(tmp_path / "results" / "run-1", pid=dead_pid())
+    )
     rewrite_marker(register, {"host": f"other-{socket.gethostname()}"})
     assert recover_stale(register) == []
     assert marker(register).exists()
@@ -154,7 +162,9 @@ def test_finish_records_the_outcome_and_drops_the_marker(register, tmp_path):
     assert stored.metrics["GOLD"]["sharpe"] == 0.5
     assert stored.code == {"commit": "abc123", "branch": "main", "dirty": True}
     assert ledger(register) == [stored]
-    config_file = register / "configs" / f"{digest(CONFIG).removeprefix('sha256:')}.json"
+    config_file = (
+        register / "configs" / f"{digest(CONFIG).removeprefix('sha256:')}.json"
+    )
     assert json.loads(config_file.read_text(encoding="utf-8")) == CONFIG
     assert not marker(register).exists()
 
@@ -199,7 +209,9 @@ def test_finish_without_a_marker_still_records(register, tmp_path):
 
 def test_recover_stale_records_dead_runs_and_keeps_live_ones(register, tmp_path):
     results = tmp_path / "results"
-    write_pending(register, make_pending(results / "run-dead", run_id="run-dead", pid=dead_pid()))
+    write_pending(
+        register, make_pending(results / "run-dead", run_id="run-dead", pid=dead_pid())
+    )
     live = make_pending(results / "run-live", run_id="run-live")
     write_pending(register, live)
     recovered = recover_stale(register)
@@ -211,10 +223,14 @@ def test_recover_stale_records_dead_runs_and_keeps_live_ones(register, tmp_path)
     assert live_runs(register, "S-0008") == []
 
 
-def test_one_broken_stale_marker_does_not_block_the_others(register, tmp_path, monkeypatch, caplog):
+def test_one_broken_stale_marker_does_not_block_the_others(
+    register, tmp_path, monkeypatch, caplog
+):
     results = tmp_path / "results"
     for run_id in ("run-a", "run-b"):
-        write_pending(register, make_pending(results / run_id, run_id=run_id, pid=dead_pid()))
+        write_pending(
+            register, make_pending(results / run_id, run_id=run_id, pid=dead_pid())
+        )
     real_finish = pending_module.finish
 
     def finish_failing_for_run_a(research_dir, run):
@@ -232,7 +248,9 @@ def test_one_broken_stale_marker_does_not_block_the_others(register, tmp_path, m
     assert "run-a" in caplog.text and "broken" in caplog.text
 
 
-def test_marker_survives_a_failing_append_for_later_recovery(register, tmp_path, monkeypatch):
+def test_marker_survives_a_failing_append_for_later_recovery(
+    register, tmp_path, monkeypatch
+):
     run = replace(make_pending(tmp_path / "results" / "run-1"), pid=dead_pid())
     write_pending(register, run)
 
@@ -291,14 +309,16 @@ def test_interrupted_event_cannot_import_or_tag_existing_results(register, tmp_p
     before = (directory / "config.json").read_bytes()
     run = replace(make_pending(directory, pid=dead_pid()), diagnostic=True)
     write_pending(register, run)
-    trial, = recover_stale(register)
+    (trial,) = recover_stale(register)
     assert trial.status is TrialStatus.FAILED
     assert not trial.metrics
     assert (directory / "config.json").read_bytes() == before
     assert not read_pending(register)
 
 
-def test_diagnostic_flag_requires_boolean_and_defaults_for_old_markers(register, tmp_path):
+def test_diagnostic_flag_requires_boolean_and_defaults_for_old_markers(
+    register, tmp_path
+):
     run = make_pending(tmp_path / "run-1")
     write_pending(register, run)
     path = marker(register)
