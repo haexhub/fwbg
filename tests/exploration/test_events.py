@@ -95,3 +95,32 @@ def test_event_requires_observed_ohlc(tmp_path, columns):
         assert load_data_aligned(str(path))["O"].eq(100).all()
     with pytest.raises(ValueError, match="OHLC"):
         analyze_asset(str(path), max_bars=2, event_study=EventStudy(3))
+
+
+@pytest.mark.parametrize("price", ["0", "invalid"])
+def test_cutoff_prices_do_not_affect_events(tmp_path, price):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame = pd.DataFrame([(100, 101, 99, 100)] * 24, columns=list("OHLC"))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(frame), freq="h"))
+    frame.to_csv(path, index=False)
+    options = dict(max_bars=2, event_study=EventStudy(3), end_date="2024-01-02")
+    expected = analyze_asset(str(path), **options)
+    with path.open("a") as out:
+        out.write(f"2024-01-02 00:00:00,100,101,{price},100\n")
+    assert analyze_asset(str(path), **options) == expected
+    with pytest.raises(ValueError):
+        analyze_asset(str(path), max_bars=2, event_study=EventStudy(3))
+
+
+@pytest.mark.parametrize("direction", ["long", "short"])
+@pytest.mark.parametrize("close,expected", [(100.8, 1), (100.79999, 0)])
+def test_decimal_near_boundary(tmp_path, direction, close, expected):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    rows = [(100, 101, 99, 100)] * 13 + [(101, 102, 100, close), (103, 104, 102, 103)]
+    if direction == "short":
+        rows = [(200 - o, 200 - low, 200 - h, 200 - c) for o, h, low, c in rows]
+    frame = pd.DataFrame(rows, columns=list("OHLC"))
+    frame.insert(0, "T", pd.date_range("2024-01-01", periods=len(frame), freq="h"))
+    frame.to_csv(path, index=False)
+    result = analyze_asset(str(path), max_bars=1, event_study=EventStudy(3))
+    assert result["groups"][direction]["near"]["count"] == expected

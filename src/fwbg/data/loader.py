@@ -116,7 +116,13 @@ def apply_date_window(
     return df.loc[df.index < end]
 
 
-def load_data_aligned(path: str, *, require_ohlc: bool = False) -> pd.DataFrame | None:
+def load_data_aligned(
+    path: str,
+    *,
+    require_ohlc: bool = False,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pd.DataFrame | None:
     """Lädt OHLC-Daten aus CSV; der Index ist naive UTC.
 
     require_ohlc disables the close-only fallback and checks header order.
@@ -126,7 +132,11 @@ def load_data_aligned(path: str, *, require_ohlc: bool = False) -> pd.DataFrame 
     try:
         # Prüfe ob Header vorhanden
         has_header = _has_header(path)
-        df_raw = pd.read_csv(path, header=0 if has_header else None)
+        windowed = bool(start_date or end_date)
+        # Keep out-of-window prices from influencing numeric type inference.
+        df_raw = pd.read_csv(
+            path, header=0 if has_header else None, dtype=str if windowed else None
+        )
         if df_raw.empty:
             log.warning("load_data_aligned: %s has no data rows", path)
             return None
@@ -184,6 +194,13 @@ def load_data_aligned(path: str, *, require_ohlc: bool = False) -> pd.DataFrame 
         if df["T"].dt.tz is not None:
             df["T"] = df["T"].dt.tz_convert("UTC").dt.tz_localize(None)
         df = df.set_index("T")
+
+        if windowed:
+            df = apply_date_window(df, start_date, end_date).copy()
+            for column in ("O", "H", "L", "C", "V"):
+                df[column] = pd.to_numeric(
+                    df[column], errors="coerce" if column == "V" else "raise"
+                )
 
         # Validate OHLC data
         _validate_ohlc(df, path)

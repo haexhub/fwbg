@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import numpy as np
 from tabulate import tabulate
 
-from fwbg.data.loader import apply_date_window, load_data_aligned
+from fwbg.data.loader import load_data_aligned
 from fwbg.exploration.events import EventStudy, measure_events
 from fwbg.exploration.mfe_mae import compute_capture_rates, compute_mfe_mae
 
@@ -39,11 +39,14 @@ def analyze_asset(
     if exit_params is None:
         exit_params = {"atr_period": 14}
 
-    df = load_data_aligned(data_file, require_ohlc=event_study is not None)
+    df = load_data_aligned(
+        data_file,
+        require_ohlc=event_study is not None,
+        start_date=start_date,
+        end_date=end_date,
+    )
     if df is None:
         raise ValueError(f"cannot load {data_file}")
-    if start_date or end_date:
-        df = apply_date_window(df, start_date, end_date)
     if df.empty:
         raise ValueError(
             f"{data_file} has no data in the window {start_date}..{end_date}"

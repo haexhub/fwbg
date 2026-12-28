@@ -5,6 +5,7 @@ from math import isfinite
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from fwbg.exploration.mfe_mae import compute_mfe_mae
 from fwbg.simulation.numba_core import _entry_levels, _simulate_trade_numba
@@ -28,7 +29,15 @@ class EventStudy:
                     raise ValueError("stop and target must both be finite and positive")
 
 
-def measure_events(study, horizon, opens, highs, lows, closes, atr):
+def measure_events(
+    study: EventStudy,
+    horizon: int,
+    opens: NDArray[np.float64],
+    highs: NDArray[np.float64],
+    lows: NDArray[np.float64],
+    closes: NDArray[np.float64],
+    atr: NDArray[np.float64],
+) -> dict[str, dict[str, dict[str, float | int | None]]]:
     """Only sample decisions with a complete prior range and forward window."""
     if horizon < 1:
         raise ValueError("event horizon must be positive")
@@ -47,11 +56,13 @@ def measure_events(study, horizon, opens, highs, lows, closes, atr):
         ("short", -1, lows, 2),
     ):
         prior = pd.Series(prices * direction).rolling(lookback).max().shift(1)
-        distance = (direction * closes[indices] - prior.to_numpy()[indices]) / scale
+        # Compare in price space to keep the inclusive decimal boundary.
+        price = direction * closes[indices]
+        level = prior.to_numpy()[indices]
         masks = {
             "reference": np.ones(len(indices), dtype=bool),
-            "breakout": distance > 0,
-            "near": (distance <= 0) & (distance >= -study.near_atr),
+            "breakout": price > level,
+            "near": (price <= level) & (price >= level - study.near_atr * scale),
         }
         values = {
             "move": move * direction,
@@ -61,11 +72,14 @@ def measure_events(study, horizon, opens, highs, lows, closes, atr):
         stats = {}
         for label, mask in masks.items():
             count = int(mask.sum())
-            row = {"count": count}
+            row: dict[str, float | int | None] = {"count": count}
             for key, series in values.items():
                 row[key] = float(series[mask].mean()) if count else None
             stats[label] = row
-            row["excess"] = row["move"] - stats["reference"]["move"] if count else None
+            mean, reference = row["move"], stats["reference"]["move"]
+            row["excess"] = (
+                mean - reference if mean is not None and reference is not None else None
+            )
         if study.stop_atr is not None:
             stats["stops"] = _after_stop(
                 study,
