@@ -6,10 +6,8 @@ symbols. Portfolio sizing replaces per-sleeve Kelly sizing. Inverse volatility
 uses lookback_days through yesterday. Target volatility sizing respects both
 max_scale for the portfolio and max_notional per sleeve.
 
-Iterations combine walk-forward trades. Each holdout evaluates all sleeves
-frozen on ``[start, cutoff)``, regardless of individual development status.
-Only portfolio returns in ``[cutoff, end)`` contribute to holdout metrics.
-Weights use volatility estimated from development trades.
+Iterations combine walk-forward trades. All sleeves freeze at the cutoff.
+Development volatility seeds weights. Only later returns enter holdout metrics.
 """
 
 from __future__ import annotations
@@ -284,8 +282,10 @@ def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
         return {"trades": trades, "sharpe": None}
     equity = trade_metrics.simulate_equity_from_returns(returns, 1.0)
     years = max((returns.index[-1] - returns.index[0]).days / 365.25, 1 / 365.25)
-    # Annualized growth is undefined once leveraged losses exceed capital.
-    growth = equity[-1] ** (1 / years) if min(equity) >= 0 else None
+    with np.errstate(over="ignore"):
+        annual = (
+            (np.power(equity[-1], 1 / years) - 1) * 100 if min(equity) >= 0 else np.nan
+        )
     slices = [
         chunk.sum() > 0
         for chunk in np.array_split(returns.to_numpy(), SLICES)
@@ -294,7 +294,7 @@ def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
     return {
         "trades": trades,
         "sharpe": float(returns.mean() / returns.std() * np.sqrt(252)),
-        "annual_return": round((growth - 1) * 100, 2) if growth is not None else None,
+        "annual_return": round(float(annual), 2) if np.isfinite(annual) else None,
         "max_drawdown": round(trade_metrics.compute_drawdown_from_equity(equity), 4),
         "win_rate": (
             round(float((returns[returns != 0] > 0).mean()), 4)

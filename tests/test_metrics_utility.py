@@ -105,3 +105,13 @@ def test_negative_equity_preserves_drawdown_and_report(tmp_path):
     saved = json.loads((tmp_path / "results.json").read_text())["metrics"]
     assert saved["annual_return"] is None
     assert saved["max_drawdown"] == pytest.approx(1.5)
+
+
+def test_annualization_overflow_preserves_drawdown():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([2.1, 1.5], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["annual_return"] is None
+    assert result["max_drawdown"] == 0
