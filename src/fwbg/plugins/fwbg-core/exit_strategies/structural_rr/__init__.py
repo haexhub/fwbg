@@ -80,7 +80,7 @@ class StructuralRRExitStrategy(BaseExitStrategy):
             np.nan_to_num(sl_dist, nan=min_sl_distance), min_sl_distance
         )
         base_dist = sl_dist
-        sl_dist = base_dist * stop_multiplier
+        sl_dist = np.maximum(base_dist * stop_multiplier, min_sl_distance)
         tp_dist = (
             sl_dist * r_multiple
             if target_multiplier is None
@@ -108,7 +108,10 @@ class StructuralRRExitStrategy(BaseExitStrategy):
                 r_multiple = float(params.tp_value)
             timeout_bars = getattr(params, "timeout_bars", None)
 
-        r_multiple = float(resolved.get("r_multiple", r_multiple))
+        if params is None or getattr(params, "tp_value", None) is None:
+            r_multiple = float(resolved.get("r_multiple", r_multiple))
+        if "r_multiple" in kwargs:
+            r_multiple = float(kwargs["r_multiple"])
         timeout_bars = resolved.get("timeout_bars", timeout_bars)
         stop_multiplier = float(resolved.get("stop_multiplier", 1.0))
         target_multiplier = resolved.get("target_multiplier")
@@ -169,7 +172,7 @@ class StructuralRRExitStrategy(BaseExitStrategy):
 
         tp is used as r_multiple, sl is ignored (SL comes from the indicator).
         """
-        r_multiple = tp if tp else 2.0
+        r_multiple = tp if tp else (ctx.exit_params or {}).get("r_multiple", 2.0)
 
         ep = ctx.exit_params or {}
         sl_col_long = ep.get("sl_dist_column_long", "tpm_sl_dist_long")

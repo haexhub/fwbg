@@ -38,13 +38,13 @@ Exit strategy that reads a pre-computed structural stop-loss distance from indic
 ## Acceptance Criteria
 
 - AC-001: Reads per-bar SL distance from `sl_dist_column_long` at long-entry bars and `sl_dist_column_short` at short-entry bars, merging them into a single per-bar SL array (long value preferred when both are set).
-- AC-002: Take-profit distance is computed as `sl_dist * r_multiple` on a per-bar basis.
+- AC-002: By default, take-profit distance is `scaled stop distance × r_multiple` on a per-bar basis. When `target_multiplier` is set, AC-010's independent target distance applies.
 - AC-003: Enforces a minimum SL distance of `ctx.spread * min_sl_pips` and a minimum TP distance of `ctx.spread * min_tp_pips` as floors.
 - AC-004: Delegates the actual TP/SL simulation to `compute_targets_numba` using OHLC arrays, `ctx.spread`, half-spread slippage, and `ctx.max_trade_bars` (with optional `timeout_bars`).
 - AC-005: `compute_targets` reads exit parameters from `params.extra`, with explicit kwargs taking precedence; `params.tp_value` sets `r_multiple` and `params.timeout_bars` sets the timeout. Defaults remain `r_multiple = 2.0`, `stop_multiplier = 1.0`, and no explicit target multiplier.
 - AC-010: The stop distance is `base structural distance × stop_multiplier`; when `target_multiplier` is set, target distance is `base structural distance × target_multiplier`, independent of the stop multiplier. When unset, target distance remains `scaled stop × r_multiple`.
-- AC-006: `resolve_distances` uses `tp` as the R multiple (falling back to 2.0 when falsy) and ignores the `sl` argument, reading column/floor settings from `ctx.exit_params`.
-- AC-007: Cache key is formed as `structural_rr_r{r_multiple}_to{timeout_bars or 'none'}`.
+- AC-006: `resolve_distances` uses `tp` as the R multiple, falling back to `ctx.exit_params['r_multiple']` and then 2.0 when `tp` is falsy. It ignores `sl` and reads column, floor, and scaling settings from `ctx.exit_params`.
+- AC-007: Cache key is `structural_rr_r{r_multiple}_to{timeout_bars or 'none'}` when both multipliers are at their defaults; append `_sl{stop_multiplier}_tp{target_multiplier}` when either multiplier differs from its default.
 - AC-009: Labels whose TP/SL/timeout window is cut by the end of the data, and the last bar, are NaN (`nan_incomplete`), not losses; training drops them. The fill follows `exit_params['entry_delay']` (default 1: next open, 0: signal bar close), as in the trade evaluator.
 - AC-008: When `return_durations=True`, `compute_targets` returns the full 4-tuple `(tgt_l, tgt_s, dur_l, dur_s)` from the numba kernel; otherwise it returns `(tgt_l, tgt_s)`.
 
