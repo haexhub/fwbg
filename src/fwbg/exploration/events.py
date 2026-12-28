@@ -17,6 +17,7 @@ class EventStudy:
     near_atr: float = 0.1
     stop_atr: float | None = None
     target_atr: float | None = None
+    reentry_after_stop: bool = False
 
     def __post_init__(self):
         if self.lookback < 1 or not isfinite(self.near_atr) or self.near_atr < 0:
@@ -27,6 +28,10 @@ class EventStudy:
             for value in (self.stop_atr, self.target_atr):
                 if value is None or not isfinite(value) or value <= 0:
                     raise ValueError("stop and target must both be finite and positive")
+        if self.reentry_after_stop and self.stop_atr is None:
+            raise ValueError(
+                "stop-and-re-entry study requires stop and target distances"
+            )
 
 
 def measure_events(
@@ -92,6 +97,18 @@ def measure_events(
                 closes,
                 atr,
             )
+            if study.reentry_after_stop:
+                stats["reentry"] = _reentry_after_stop(
+                    study,
+                    indices[masks["breakout"]],
+                    horizon,
+                    direction,
+                    opens,
+                    highs,
+                    lows,
+                    closes,
+                    atr,
+                )
         groups[name] = stats
     return groups
 
@@ -126,4 +143,62 @@ def _after_stop(study, indices, horizon, direction, opens, highs, lows, closes, 
         "later_entry": recovered,
         "later_target": reached,
         "mean_stop_bar_overshoot_atr": float(np.mean(overshoots)) if stopped else None,
+    }
+
+
+def _reentry_after_stop(
+    study, indices, horizon, direction, opens, highs, lows, closes, atr
+):
+    """Simulate one next-open re-entry after a stopped breakout recovers its fill."""
+    initial_stops = reentry_signals = target = second_stop = unresolved = 0
+    for i in indices:
+        tp = study.target_atr * atr[i]
+        sl = study.stop_atr * atr[i]
+        _, exit_idx, _, reason = _simulate_trade_numba(
+            opens, closes, highs, lows, i, direction, tp, sl, 0.0, 0.0, horizon, 0
+        )
+        if reason != 1:
+            continue
+        initial_stops += 1
+        initial_entry = opens[i + 1]
+        last_bar = min(i + horizon, len(closes) - 1)
+        signal_idx = next(
+            (
+                j
+                for j in range(exit_idx + 1, last_bar)
+                if direction * (closes[j] - initial_entry) >= 0
+            ),
+            None,
+        )
+        if signal_idx is None:
+            continue
+        reentry_signals += 1
+        remaining_bars = last_bar - signal_idx
+        _, _, _, reentry_reason = _simulate_trade_numba(
+            opens,
+            closes,
+            highs,
+            lows,
+            signal_idx,
+            direction,
+            tp,
+            sl,
+            0.0,
+            0.0,
+            remaining_bars,
+            0,
+        )
+        if reentry_reason == 0:
+            target += 1
+        elif reentry_reason == 1:
+            second_stop += 1
+        else:
+            unresolved += 1
+    return {
+        "initial_stops": initial_stops,
+        "reentry_signals": reentry_signals,
+        "target": target,
+        "second_stop": second_stop,
+        "unresolved": unresolved,
+        "target_rate": target / reentry_signals if reentry_signals else None,
     }

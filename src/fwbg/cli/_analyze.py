@@ -69,6 +69,11 @@ Examples:
     event.add_argument(
         "--target-atr", type=float, help="Target ATR distance for stop analysis"
     )
+    event.add_argument(
+        "--reentry-after-stop",
+        action="store_true",
+        help="Also simulate one re-entry after a later close recovers the original fill",
+    )
     group = parser.add_argument_group("research register")
     group.add_argument(
         "--research-id", metavar="S-NNNN", help="research card the analysis serves"
@@ -87,10 +92,13 @@ Examples:
                 0.1 if args.near_atr is None else args.near_atr,
                 args.stop_atr,
                 args.target_atr,
+                args.reentry_after_stop,
             )
         except ValueError as exc:
             parser.error(str(exc))
-    elif any(x is not None for x in (args.near_atr, args.stop_atr, args.target_atr)):
+    elif args.reentry_after_stop or any(
+        x is not None for x in (args.near_atr, args.stop_atr, args.target_atr)
+    ):
         parser.error("event options require --event-lookback")
 
     if args.output_dir is None:
