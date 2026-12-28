@@ -1,6 +1,6 @@
 {
   "name": "structural_rr",
-  "version": "1.0.0",
-  "description": "Structural R:R exit: SL from pre-computed indicator column (e.g. pullback low), TP = SL × r_multiple.",
+  "version": "1.2.0",
+  "description": "Structural R:R exit with independently scalable stop and target distances.",
   "phase": "exit_strategy"
 }

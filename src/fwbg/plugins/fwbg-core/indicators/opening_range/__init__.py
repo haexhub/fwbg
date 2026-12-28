@@ -58,6 +58,11 @@ from fwbg_sdk.retest import (
 )
 from fwbg.utils.indicator_math import wilder_atr
 from fwbg.data.resample import bar_timing
+from .first_breakout import (
+    ORB_BASE_FEATURES,
+    ORB_SIGNAL_SUFFIXES,
+    add_first_breakout_features,
+)
 
 
 # ── Naming helpers ──────────────────────────────────────────────────────────
@@ -84,24 +89,6 @@ def orb_col(rb: int, cf, prb, session: int, feature: str) -> str:
     parts.append(f"orb_s{session:02d}_{feature}")
     return "_".join(parts)
 
-
-ORB_BASE_FEATURES = [
-    "range",
-    "position",
-    "breakout_up",
-    "breakout_down",
-    "breakout_dist",
-    "range_vs_atr",
-    "poc_dist",
-    "sl_dist",
-    "or_high",
-    "or_low",
-    "or_midpoint",
-    "post_bull",
-    "post_bear",
-]
-
-ORB_SIGNAL_SUFFIXES = ("_breakout_up", "_breakout_down", "_retest_bull", "_retest_bear")
 
 # Structural columns: computed from the completed opening range, not forward-looking.
 # These must NOT be shifted — they're available as soon as the range period ends
@@ -484,6 +471,16 @@ def _session_orb_features(
         features[f"{prefix}_breakout_down"] = ever_below.astype(float).where(
             signal_valid, np.nan
         )
+        # A one-bar first-break event cannot retrigger after an exit.
+        add_first_breakout_features(
+            features,
+            prefix,
+            above_masked,
+            below_masked,
+            session_id,
+            signal_valid,
+            df.index,
+        )
 
         # Breakout distance beyond the range edge, signed and normalized by
         # range size: > 0 above the high ((close - or_high) / range), < 0 below
@@ -589,7 +586,7 @@ class OpeningRangeIndicator(BaseIndicator):
     """
 
     name = "opening_range"
-    version = "1.2.0"
+    version = "1.3.0"
     benefits_from_stationary = False
     group = "session"
 
@@ -841,6 +838,8 @@ class OpeningRangeIndicator(BaseIndicator):
                             [
                                 orb_col(rb, cf, prb, h, "breakout_up"),
                                 orb_col(rb, cf, prb, h, "breakout_down"),
+                                orb_col(rb, cf, prb, h, "breakout_first_up"),
+                                orb_col(rb, cf, prb, h, "breakout_first_down"),
                             ]
                         )
                         for rl_pfx in rl_pfxs:

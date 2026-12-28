@@ -39,6 +39,8 @@ For each configured session hour, defines an opening range as the time window `[
 - ..._position
 - ..._breakout_up
 - ..._breakout_down
+- ..._breakout_first_up — one-bar event on the first breakout of either direction in the session
+- ..._breakout_first_down — one-bar event on the first breakout of either direction in the session
 - ..._breakout_dist — signed distance beyond the range edge in range units: > 0 above the high, < 0 below the low, 0 inside
 - ..._range_vs_atr
 - ..._poc_dist
@@ -57,7 +59,7 @@ For each configured session hour, defines an opening range as the time window `[
 - AC-002: Raises ValueError when the DataFrame index is not a pd.DatetimeIndex.
 - AC-003: For each (rb, cf, prb, session_hour) combination, emits all ORB_BASE_FEATURES columns and, when enable_retracement=True, retest_bull/retest_bear/sl_dist columns for each retracement level; column names follow the orb_col() format.
 - AC-004: The `cf{N}_` prefix segment appears only when carry_forward_days is a multi-element list or contains a non-zero value; likewise for `prb{N}_` and pre_range_bars.
-- AC-005: Non-signal, non-structural feature columns are shifted by one bar via shift_features() (no lookahead); columns ending in ORB_SIGNAL_SUFFIXES (_breakout_up, _breakout_down, _retest_bull, _retest_bear) and ORB_STRUCTURAL_SUFFIXES (_sl_dist, _or_high, _or_low, _or_midpoint, _range) are NOT shifted.
+- AC-005: Non-signal, non-structural feature columns are shifted by one bar via shift_features() (no lookahead); breakout and retest signal columns, including the first-breakout events, and structural columns are NOT shifted.
 - AC-006: Within the opening-range window itself (`[open, open + range_bars * bar_step)`), non-carried sessions produce NaN for feature values (valid mask excludes the range-formation window); bars outside `[open, session_end)` of their local day are NaN too.
 - AC-013: The range is defined by bar timestamps, not row counts: a missing bar inside the window leaves a smaller range and never pulls in later bars.
 - AC-014: With `session_timezone`, the session open/end are localised per local day, so the UTC time of the same session shifts with daylight saving time.
@@ -65,6 +67,7 @@ For each configured session hour, defines an opening range as the time window `[
 - AC-007: Pre-range bars are excluded from signal_valid so no breakout/retest/dist signals fire on bars before the session start even though they belong to the previous session group.
 - AC-008: When breakout_threshold or breakout_threshold_abs is > 0, breakout signals fire only when close exceeds range boundary by max(pct * range, abs).
 - AC-009: Breakout signals (`_breakout_up`/`_breakout_down`) are persistent (cummax within session_id) — once fired they remain 1 until the session ends.
+- AC-016: First-breakout events fire only on the first valid breakout bar of either direction within a session; a later opposite-direction breakout cannot fire another first-breakout event.
 - AC-010: When min_range_height or min_range_height_atr is > 0, sessions whose range is below max(absolute, atr_multiple * ATR) have all signal columns suppressed (NaN) but non-signal columns still compute where valid.
 - AC-011: get_feature_columns()/get_signal_columns() with no cached state reproduce the full column list (including `_or_high/_or_low/_or_midpoint`, and no retest columns when `enable_retracement=False`) from the (merged default + supplied) parameters, matching what compute() would emit.
 - AC-012: After compute(), self._range_zones is populated with one dict per session opening range (excluding carried sessions and NaN ranges) containing start_ts, end_ts, high, low, session in the expected schema.

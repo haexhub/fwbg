@@ -218,6 +218,50 @@ def test_opening_range_declares_signal_and_structural_columns_unshifted():
     assert any(c.endswith("_sl_dist") for c in unshifted)
 
 
+@pytest.mark.parametrize(
+    ("first_direction", "expected_up", "expected_down"),
+    [
+        ("up", [0, 0, 1, 0, 0], [0, 0, 0, 0, 0]),
+        ("down", [0, 0, 0, 0, 0], [0, 0, 1, 0, 0]),
+    ],
+)
+def test_opening_range_first_break_event_fires_once_for_first_direction(
+    first_direction, expected_up, expected_down
+):
+    from fwbg.plugins import import_plugin_module
+
+    mod = import_plugin_module("fwbg-core", "indicators", "opening_range")
+    ind = mod.OpeningRangeIndicator()
+    params = {
+        "sessions": [0],
+        "range_bars": 1,
+        "session_end_hour": 1,
+        "atr_period": 2,
+        "session_timezone": None,
+    }
+    if first_direction == "up":
+        highs, lows, closes = [11, 10, 12, 11, 9], [9, 10, 10, 9, 7], [10, 10, 12, 8, 8]
+    else:
+        highs, lows, closes = [11, 10, 10, 12, 9], [9, 10, 8, 9, 7], [10, 10, 8, 12, 8]
+    df = pd.DataFrame(
+        {
+            "O": [10, 10, 11, 10, 8],
+            "H": highs,
+            "L": lows,
+            "C": closes,
+            "V": [1, 1, 1, 1, 1],
+        },
+        index=pd.date_range("2024-01-02 00:00", periods=5, freq="15min"),
+    )
+
+    features = ind.compute(df, **params)
+
+    up = features["rb1_orb_s00_breakout_first_up"].fillna(0).tolist()
+    down = features["rb1_orb_s00_breakout_first_down"].fillna(0).tolist()
+    assert up == expected_up
+    assert down == expected_down
+
+
 def test_unshifted_columns_have_one_definition():
     """The default is signal columns plus calendar columns; only opening_range
     adds structural levels on top."""
