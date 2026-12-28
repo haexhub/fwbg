@@ -124,3 +124,17 @@ def test_decimal_near_boundary(tmp_path, direction, close, expected):
     frame.to_csv(path, index=False)
     result = analyze_asset(str(path), max_bars=1, event_study=EventStudy(3))
     assert result["groups"][direction]["near"]["count"] == expected
+
+
+@pytest.mark.parametrize("factor", [1, 1000])
+def test_windowed_epoch_timestamps(tmp_path, factor):
+    path = tmp_path / "TEST_HOUR_1.csv"
+    frame = pd.DataFrame([(100, 101, 99, 100)] * 27, columns=list("OHLC"))
+    frame.insert(
+        0, "T", [(1704067200 + index * 3600) * factor for index in frame.index]
+    )
+    frame.to_csv(path, index=False)
+    report = analyze_asset(
+        str(path), max_bars=2, event_study=EventStudy(3), end_date="2024-01-02"
+    )
+    assert report["groups"]["long"]["reference"]["count"] == 9

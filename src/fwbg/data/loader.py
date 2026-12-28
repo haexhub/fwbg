@@ -70,9 +70,9 @@ def _parse_timestamp_col(series):
     try:
         val = float(sample)
         if val > 1e12:
-            return pd.to_datetime(series, unit="ms")
+            return pd.to_datetime(pd.to_numeric(series), unit="ms")
         if val > 1e9:
-            return pd.to_datetime(series, unit="s")
+            return pd.to_datetime(pd.to_numeric(series), unit="s")
     except (ValueError, TypeError):
         pass
     try:
