@@ -1,6 +1,5 @@
 import json
 import subprocess
-from datetime import date
 
 import pytest
 
@@ -22,7 +21,7 @@ CONFIG = {
     "start_date": "2024-01-01",
     "end_date": "2025-04-01",
 }
-METRICS = {"EURUSD": {"sharpe": 0.4, "trades": 120}}
+METRICS = {}
 
 
 def git(register, *args) -> str:
@@ -48,10 +47,14 @@ def test_records_an_iteration_trial_with_its_config_and_commits(gate_register):
     assert trial.metrics == METRICS and trial.run_id == "study-1"
     assert trial.window == {"start": "2024-01-01", "end": "2025-04-01"}
     assert read_trials(gate_register / LEDGER_FILENAME) == [trial]
-    stored = gate_register / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    stored = (
+        gate_register / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    )
     assert json.loads(stored.read_text(encoding="utf-8"))["symbols"] == ["EURUSD"]
     assert git(gate_register, "status", "--porcelain") == ""
-    assert "trial T-000001: S-0007 study" in git(gate_register, "log", "-1", "--pretty=%s")
+    assert "trial T-000001: S-0007 study" in git(
+        gate_register, "log", "-1", "--pretty=%s"
+    )
 
 
 def test_missing_end_date_is_refused_and_writes_nothing(gate_register):
@@ -104,7 +107,9 @@ def test_identical_running_config_needs_a_reason(gate_register, tmp_path):
     running = make_trial(fingerprint=fingerprint(CONFIG, ("EURUSD",)))
     write_pending(
         gate_register,
-        PendingRun(run_id="run-1", run_dir=tmp_path / "run-1", pid=1, trial=running, config={}),
+        PendingRun(
+            run_id="run-1", run_dir=tmp_path / "run-1", pid=1, trial=running, config={}
+        ),
     )
     with pytest.raises(GateDenied) as denied:
         record(gate_register)
@@ -120,7 +125,12 @@ def test_failed_variant_is_recorded_but_not_counted(gate_register):
 def test_unreadable_register_is_refused(tmp_path):
     with pytest.raises(GateDenied) as denied:
         register_trial(
-            "S-0007", CONFIG, ["EURUSD"], METRICS, "x", research_dir=tmp_path / "missing"
+            "S-0007",
+            CONFIG,
+            ["EURUSD"],
+            METRICS,
+            "x",
+            research_dir=tmp_path / "missing",
         )
     assert denial_codes(denied) == [DenialCode.REGISTER_UNREADABLE]
 
@@ -164,7 +174,9 @@ def test_unknown_timeframe_is_refused(gate_register):
 
 def test_symbols_as_one_string_are_refused(gate_register):
     with pytest.raises(GateDenied) as denied:
-        register_trial("S-0007", CONFIG, "EURUSD", METRICS, "x", research_dir=gate_register)
+        register_trial(
+            "S-0007", CONFIG, "EURUSD", METRICS, "x", research_dir=gate_register
+        )
     assert denial_codes(denied) == [DenialCode.INVALID_CONFIG]
 
 
@@ -183,31 +195,21 @@ def test_nan_metric_is_refused_and_writes_nothing(gate_register):
     assert not any((gate_register / "configs").iterdir())
 
 
-def test_metric_symbols_are_upper_cased(gate_register):
-    trial = register_trial(
-        "S-0007",
-        CONFIG,
-        ["eurusd"],
-        {"eurusd": {"sharpe": 0.4}},
-        "x",
-        research_dir=gate_register,
-    )
-    assert trial.metrics == {"EURUSD": {"sharpe": 0.4}}
-
-
-def test_metric_symbols_equal_after_upper_casing_are_refused(gate_register):
-    with pytest.raises(GateDenied) as denied:
+@pytest.mark.parametrize("options", [{}, {"failed": True}, {"holdout": True}])
+def test_external_performance_is_never_imported(gate_register, options):
+    with pytest.raises(GateDenied, match="FWBG") as denied:
         register_trial(
             "S-0007",
             CONFIG,
             ["EURUSD"],
-            {"eurusd": {"sharpe": 0.4}, "EURUSD": {"sharpe": 0.9}},
-            "x",
+            {"EURUSD": {"sharpe": 0.4}},
+            "external",
             research_dir=gate_register,
+            **options,
         )
     assert denial_codes(denied) == [DenialCode.INVALID_CONFIG]
-    assert "EURUSD" in str(denied.value)
     assert read_trials(gate_register / LEDGER_FILENAME) == []
+    assert not any((gate_register / "configs").iterdir())
 
 
 def test_stale_markers_are_recorded_first(gate_register, tmp_path):
@@ -278,48 +280,34 @@ def test_config_without_a_timeframe_is_refused(gate_register):
         (["EURUSD"], {7: {"sharpe": 0.4}}),
         (["EURUSD"], {"GBPUSD": {"sharpe": 0.4}}),
     ],
-    ids=["metric-not-a-mapping", "symbol-not-a-string", "metric-key-not-a-string", "unknown"],
+    ids=[
+        "metric-not-a-mapping",
+        "symbol-not-a-string",
+        "metric-key-not-a-string",
+        "unknown",
+    ],
 )
 def test_malformed_symbols_or_metrics_are_refused(gate_register, symbols, metrics):
     with pytest.raises(GateDenied) as denied:
-        register_trial("S-0007", CONFIG, symbols, metrics, "x", research_dir=gate_register)
+        register_trial(
+            "S-0007", CONFIG, symbols, metrics, "x", research_dir=gate_register
+        )
     assert denial_codes(denied) == [DenialCode.INVALID_CONFIG]
     assert read_trials(gate_register / LEDGER_FILENAME) == []
 
 
-def test_holdout_look_is_recorded_as_holdout_kind(gate_register):
+def test_study_cannot_import_holdout_even_without_metrics(gate_register):
+    with pytest.raises(GateDenied, match="FWBG"):
+        record(gate_register, {**CONFIG, "end_date": "2025-09-01"}, holdout=True)
+    assert read_trials(gate_register / LEDGER_FILENAME) == []
+
+
+def test_event_reports_preserve_explicit_failure_and_run_id(gate_register, tmp_path):
     trial = record(
         gate_register,
-        {**CONFIG, "end_date": "2025-09-01"},
-        holdout=True,
-        run_id="study-h1",
+        failed=True,
+        run_id="event-test",
+        event_reports=(tmp_path / "out", lambda directory: None),
     )
-    assert trial.trial_id == "T-000001" and trial.kind is TrialKind.HOLDOUT
-    assert trial.status is TrialStatus.OK and trial.counted
-    assert trial.holdout_cutoff == date(2025, 4, 30)
-    assert trial.window == {"start": "2024-01-01", "end": "2025-09-01"}
-
-
-def test_a_second_holdout_look_needs_a_reason(gate_register):
-    record(gate_register, {**CONFIG, "end_date": "2025-09-01"}, holdout=True)
-    with pytest.raises(GateDenied) as denied:
-        record(gate_register, {**CONFIG, "end_date": "2025-11-01"}, holdout=True)
-    assert denial_codes(denied) == [DenialCode.HOLDOUT_REPEAT]
-
-
-def test_a_second_holdout_look_with_a_reason_is_allowed(gate_register):
-    record(gate_register, {**CONFIG, "end_date": "2025-09-01"}, holdout=True)
-    trial = record(
-        gate_register,
-        {**CONFIG, "end_date": "2025-11-01"},
-        note="further look",
-        reason="new data",
-        holdout=True,
-    )
-    assert trial.kind is TrialKind.HOLDOUT and trial.counted
-
-
-def test_holdout_end_on_the_cutoff_is_refused(gate_register):
-    with pytest.raises(GateDenied) as denied:
-        record(gate_register, {**CONFIG, "end_date": "2025-04-30"}, holdout=True)
-    assert denial_codes(denied) == [DenialCode.INVALID_WINDOW]
+    assert trial.status is TrialStatus.FAILED
+    assert trial.run_id == "event-test"

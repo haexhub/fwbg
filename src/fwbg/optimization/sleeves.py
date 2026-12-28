@@ -1,21 +1,13 @@
 """Portfolio of frozen strategy sleeves: one gated run, one holdout look.
 
-A portfolio spec names strategy files (sleeves). Each sleeve runs through the
-per-symbol pipeline (``process_symbol``: walk-forward, frozen unified setting).
-Its trades enter the portfolio unsized, as net returns on one unit of notional
-(``pnl_raw / entry_price``, spread and financing included), booked on their exit
-date; a sleeve with several symbols weights them equally. The sleeves' own Kelly
-sizing is not used: sizing happens once, at the portfolio level, by causal
-inverse-volatility weights (trailing ``lookback_days``, shifted one day) scaled to
-``target_volatility`` (portfolio scale at most ``max_scale``; a sleeve's notional
-at most its ``max_notional``).
+Sleeves run through process_symbol. Each unsized trade contributes its net
+return (pnl_raw / entry_price) on the exit date, equally weighted across
+symbols. Portfolio sizing replaces per-sleeve Kelly sizing. Inverse volatility
+uses lookback_days through yesterday. Target volatility sizing respects both
+max_scale for the portfolio and max_notional per sleeve.
 
-An iteration reports the combination of the sleeves' walk-forward trades. A
-holdout look develops every sleeve on ``[start, cutoff)`` and evaluates its frozen
-setting once on ``[cutoff, end)`` whatever the sleeve's own development status:
-the portfolio, not the sleeve, is the hypothesis. Reported holdout metrics come
-from the portfolio's returns after the cutoff alone; their weights use volatility
-estimated on the development trades before it.
+Iterations combine walk-forward trades. All sleeves freeze at the cutoff.
+Development volatility seeds weights. Only later returns enter holdout metrics.
 """
 
 from __future__ import annotations
@@ -34,6 +26,7 @@ import pandas as pd
 from fwbg.core.config import StrategyConfig
 from fwbg.data import config as data_config
 from fwbg.results import storage as results_storage
+from fwbg.utils import metrics as trade_metrics
 
 from .holdout import frozen_trades_after_cutoff
 from .process import process_symbol
@@ -285,25 +278,27 @@ def sign_permutation_p(values: np.ndarray, n: int = 5000, seed: int = 42) -> flo
 
 
 def portfolio_metrics(returns: pd.Series, trades: int) -> dict[str, Any]:
-    if len(returns) < 2 or returns.std() == 0:
+    """Compound daily returns over calendar days, including both endpoints."""
+    if returns.empty:
         return {"trades": trades, "sharpe": None}
-    equity = (1 + returns).cumprod()
-    years = max((returns.index[-1] - returns.index[0]).days / 365.25, 1 / 365.25)
-    slices = [
-        chunk.sum() > 0
-        for chunk in np.array_split(returns.to_numpy(), SLICES)
-        if len(chunk)
-    ]
+    equity = trade_metrics.simulate_equity_from_returns(returns, 1.0)
+    years = ((returns.index[-1] - returns.index[0]).days + 1) / 365.25
+    deviation = returns.std()
+    with np.errstate(over="ignore"):
+        annual = (
+            (np.power(equity[-1], 1 / years) - 1) * 100 if min(equity) >= 0 else np.nan
+        )
+    chunks = np.array_split(returns.to_numpy(), SLICES)
+    slices = [chunk.sum() > 0 for chunk in chunks if len(chunk)]
+    active = returns[returns != 0]
     return {
         "trades": trades,
-        "sharpe": float(returns.mean() / returns.std() * np.sqrt(252)),
-        "annual_return": round(float(equity.iloc[-1] ** (1 / years) - 1) * 100, 2),
-        "max_drawdown": round(float((1 - equity / equity.cummax()).max()), 4),
-        "win_rate": (
-            round(float((returns[returns != 0] > 0).mean()), 4)
-            if (returns != 0).any()
-            else None
-        ),
+        "sharpe": float(returns.mean() / deviation * np.sqrt(252))
+        if deviation > 0 and returns.nunique() > 1
+        else None,
+        "annual_return": round(float(annual), 2) if np.isfinite(annual) else None,
+        "max_drawdown": round(trade_metrics.compute_drawdown_from_equity(equity), 4),
+        "win_rate": round(float((active > 0).mean()), 4) if len(active) else None,
         "p_value": sign_permutation_p(returns.resample("ME").sum().to_numpy()),
         "fold_stability": float(np.mean(slices)),
         "test_period_years": round(years, 2),
@@ -442,7 +437,7 @@ def _assemble(
     status = (
         "ok" if p_value is not None and p_value < SIGNIFICANCE else "not_significant"
     )
-    if metrics.get("sharpe") is None:
+    if returns.empty or not counts:
         status = "no_unified_trades"
     result.update(
         status=status,
@@ -495,8 +490,10 @@ def _print(result: Mapping[str, Any]) -> None:
         print(f"  Reason: {result['reason']}")
     metrics = result.get("metrics") or {}
     if metrics.get("sharpe") is not None:
+        rate = metrics["annual_return"]
+        annual = "n/a" if rate is None else f"{rate}%"
         print(
-            f"  Sharpe={metrics['sharpe']:.2f} annual={metrics['annual_return']}% "
+            f"  Sharpe={metrics['sharpe']:.2f} annual={annual} "
             f"maxDD={metrics['max_drawdown']:.3f} p={metrics['p_value']:.3f} "
             f"trades={metrics['trades']} slices+={metrics['fold_stability']:.2f}"
         )

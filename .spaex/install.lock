@@ -10,14 +10,14 @@
     ".review-state/review_state.py": "sha256:506ce1e84f9392c280d70dd19fbb8c707dd16514f4a962ebc796166188ec685c",
     "flake.nix": "sha256:4f6bbf5e92a61f29c015c225b51673d1092dcee24807e63ce1e87b00fa7fc1bc"
   },
-  "generation_id": "g_20261227T192038Z_e3b0",
+  "generation_id": "g_20261227T231615Z_e3b0",
   "molecules": [
     {
       "id": "com.github.haexmas.atoms.ast-grep",
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -29,7 +29,7 @@
         ".code-checks/python_scan.py",
         ".code-checks/rust_scan.py"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -37,7 +37,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -45,7 +45,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -53,7 +53,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -61,7 +61,15 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
+      "source": "https://github.com/haexmas/atoms"
+    },
+    {
+      "id": "com.github.haexmas.atoms.fwbg-research",
+      "paths": [
+        ".spaex/constitution.md"
+      ],
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -69,7 +77,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -77,7 +85,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -86,7 +94,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -94,7 +102,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -104,7 +112,7 @@
         ".envrc",
         "flake.nix"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -112,7 +120,7 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -120,14 +128,14 @@
       "paths": [
         ".spaex/generated/nix-packages.json"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
       "hook_status": "ok",
       "id": "com.github.haexmas.atoms.plan-reuse",
       "paths": [],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -135,7 +143,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -143,7 +151,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -151,7 +159,7 @@
       "paths": [
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
@@ -162,17 +170,17 @@
         ".review-state/review_state.py",
         ".spaex/constitution.md"
       ],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms"
     },
     {
       "id": "com.github.haexmas.atoms.speckit",
       "paths": [],
-      "revision": "e18970099c95ab11f90a34a8fd1f80bb3c795f47",
+      "revision": "710ad8844ce60689c834dedbbb07cfe4d7c68310",
       "source": "https://github.com/haexmas/atoms",
       "speckit": {
         "cli_version": "not-run",
-        "declaration_fingerprint": "sha256:0b6c1019db9cbe9fdeaf7dfb893ff58cea4e7951577d915b17c902297d19b039",
+        "declaration_fingerprint": "sha256:9a5bba6c9c56e22ccdf5d45d28710388a35e6559b34711a8397702cce04d344b",
         "outcomes": {
           "agy": "skipped",
           "alquimia": "skipped",

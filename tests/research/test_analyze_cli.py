@@ -29,7 +29,9 @@ def write_csv(path, start="2025-04-01", n=1200):
     open_ = close + rng.standard_normal(n) * 0.1
     high = np.maximum(open_, close) + abs(rng.standard_normal(n)) * 0.2
     low = np.minimum(open_, close) - abs(rng.standard_normal(n)) * 0.2
-    frame = pd.DataFrame({"T": dates, "O": open_, "H": high, "L": low, "C": close, "V": 100})
+    frame = pd.DataFrame(
+        {"T": dates, "O": open_, "H": high, "L": low, "C": close, "V": 100}
+    )
     frame.to_csv(path, index=False)
     return frame
 
@@ -39,7 +41,9 @@ def analyze(tmp_path, *args):
     if not csv.exists():
         write_csv(csv)
     run_analyze([str(csv), "--output-dir", str(tmp_path / "out"), *args])
-    return json.loads((tmp_path / "out" / "EURUSD_HOUR_1.json").read_text(encoding="utf-8"))
+    return json.loads(
+        (tmp_path / "out" / "EURUSD_HOUR_1.json").read_text(encoding="utf-8")
+    )
 
 
 def test_analysis_without_research_id_is_refused(tmp_path, gated, capsys):
@@ -79,8 +83,15 @@ def test_analysis_window_past_the_cutoff_is_refused(tmp_path, gated, capsys):
     strategy = tmp_path / "s.json"
     strategy.write_text(json.dumps({"end_date": "2025-05-15"}), encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
-        analyze(tmp_path, "--strategy-file", str(strategy), "--research-id", "S-0007",
-                "--note", "ranges")
+        analyze(
+            tmp_path,
+            "--strategy-file",
+            str(strategy),
+            "--research-id",
+            "S-0007",
+            "--note",
+            "ranges",
+        )
     assert exc.value.code == 2
     assert "after_cutoff" in capsys.readouterr().err
     assert read_trials(gated / LEDGER_FILENAME) == []
@@ -94,7 +105,15 @@ def test_repeating_an_identical_analysis_needs_a_reason(tmp_path, gated, capsys)
     assert exc.value.code == 2
     assert "duplicate_fingerprint" in capsys.readouterr().err
 
-    analyze(tmp_path, "--research-id", "S-0007", "--note", "again", "--reason", "new data file")
+    analyze(
+        tmp_path,
+        "--research-id",
+        "S-0007",
+        "--note",
+        "again",
+        "--reason",
+        "new data file",
+    )
     assert len(read_trials(gated / LEDGER_FILENAME)) == 2
 
 
@@ -103,3 +122,87 @@ def test_unknown_card_is_refused(tmp_path, gated, capsys):
         analyze(tmp_path, "--research-id", "S-0099", "--note", "ranges")
     assert exc.value.code == 2
     assert "card_not_found" in capsys.readouterr().err
+
+
+def test_registered_event_window_and_fingerprint(tmp_path, gated):
+    path = tmp_path / "EURUSD_HOUR_1.csv"
+    frame = write_csv(path)
+    out = tmp_path / "out"
+    args = [
+        str(path),
+        "--output-dir",
+        str(out),
+        "--research-id",
+        "S-0007",
+        "--note",
+        "event",
+        "--event-lookback",
+        "10",
+        "--max-bars",
+        "3",
+    ]
+    run_analyze(args)
+    reports = out / "S-0007"
+    report = reports / "T-000001" / "EURUSD_HOUR_1.events.json"
+    first = json.loads(report.read_text())
+    assert first["window"]["end"] == CUTOFF
+    assert first["groups"]["long"]["reference"]["count"] == 29 * 24 - 13 - 3
+    assert "suggested_grid" not in first
+    with pytest.raises(SystemExit):
+        run_analyze(args)
+    frame.loc[frame["T"] >= pd.Timestamp(CUTOFF), list("OHLC")] *= 2
+    frame.to_csv(path, index=False)
+    run_analyze([*args, "--reason", "check cutoff"])
+    repeat = reports / "T-000002" / report.name
+    assert json.loads(repeat.read_text()) == first
+    run_analyze([*args, "--near-atr", "0.5"])
+    trials = read_trials(gated / LEDGER_FILENAME)
+    assert len(trials) == 3 and all(not trial.metrics for trial in trials)
+    assert trials[0].fingerprint != trials[-1].fingerprint
+    assert json.loads(report.read_text()) == first
+    changed = reports / "T-000003" / report.name
+    assert json.loads(changed.read_text())["event"]["near_atr"] == 0.5
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--event-lookback", "0"],
+        ["--near-atr", "1"],
+        ["--event-lookback", "2", "--near-atr", "nan"],
+        ["--event-lookback", "2", "--max-bars", "0"],
+        ["--event-lookback", "2", "--stop-atr", "1"],
+    ],
+)
+def test_invalid_event_rejected_before_registration(tmp_path, gated, options):
+    with pytest.raises(SystemExit):
+        analyze(tmp_path, "--research-id", "S-0007", "--note", "event", *options)
+    assert not read_trials(gated / LEDGER_FILENAME)
+
+
+@pytest.mark.parametrize("collision", [False, True])
+def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision):
+    from fwbg.research.ledger import TrialStatus
+    from fwbg.research.pending import read_pending
+
+    report = tmp_path / "out/S-0007/T-000001/EURUSD_HOUR_1.events.json"
+    if collision:
+        report.parent.mkdir(parents=True)
+        report.write_text("other register")
+    else:
+        (tmp_path / "EURUSD_HOUR_1.csv").write_text("Time,Close\n2025-04-01,101\n")
+    with pytest.raises((ValueError, SystemExit, FileExistsError)):
+        analyze(
+            tmp_path,
+            "--research-id",
+            "S-0007",
+            "--note",
+            "event",
+            "--event-lookback",
+            "10",
+        )
+    (trial,) = read_trials(gated / LEDGER_FILENAME)
+    assert trial.status is TrialStatus.FAILED and not trial.metrics
+    assert read_pending(gated) == []
+    if collision:
+        assert report.read_text() == "other register"

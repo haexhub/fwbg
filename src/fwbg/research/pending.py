@@ -52,6 +52,7 @@ class PendingRun:
     config: Mapping[str, Any]
     # Another container shares the register volume but not the PID namespace.
     host: str = field(default_factory=socket.gethostname)
+    diagnostic: bool = False
 
 
 def write_pending(research_dir: Path, pending: PendingRun) -> None:
@@ -65,6 +66,7 @@ def write_pending(research_dir: Path, pending: PendingRun) -> None:
         "run_dir": str(pending.run_dir),
         "pid": pending.pid,
         "host": pending.host,
+        "diagnostic": pending.diagnostic,
         "trial": json.loads(pending.trial.to_json()),
         "config": pending.config,
     }
@@ -109,6 +111,9 @@ def _parse_marker(path: Path) -> PendingRun:
         raise ValueError(f"invalid pid {pid!r}")
     if not isinstance(host, str) or not host:
         raise ValueError(f"invalid host {host!r}")
+    diagnostic = record.get("diagnostic", False)
+    if not isinstance(diagnostic, bool):
+        raise ValueError(f"invalid diagnostic flag {diagnostic!r}")
     config = record["config"]
     if not isinstance(config, Mapping):
         raise ValueError(f"invalid config {config!r}")
@@ -119,10 +124,13 @@ def _parse_marker(path: Path) -> PendingRun:
         trial=Trial.from_json(json.dumps(record["trial"]), numbered=False),
         config=dict(config),
         host=host,
+        diagnostic=diagnostic,
     )
 
 
-def finish(research_dir: Path, pending: PendingRun) -> Trial:
+def finish(
+    research_dir: Path, pending: PendingRun, *, reports_complete: bool = False
+) -> Trial:
     """Append the run's trial with its outcome and drop the marker; call under the lock."""
     marker = _path(research_dir, pending.run_id)
     # A crash between append and unlink must not record the run twice; a reused
@@ -144,7 +152,12 @@ def finish(research_dir: Path, pending: PendingRun) -> Trial:
     status = TrialStatus.FAILED
     metrics: Metrics = {}
     code: Mapping[str, Any] = {}
-    if pending.run_dir.is_dir():
+    if pending.diagnostic:
+        # Recovery cannot certify that all reports were written. Never import
+        # metrics from an output directory that might belong to another register.
+        status = TrialStatus.OK if reports_complete else TrialStatus.FAILED
+        code = pending.trial.code
+    elif pending.run_dir.is_dir():
         status, metrics = run_outcome(pending.run_dir, lenient=True)
         code = _recorded_code(pending.run_dir)
     trial = replace(pending.trial, status=status, metrics=metrics, code=code)
@@ -167,14 +180,24 @@ def recover_stale(research_dir: Path) -> list[Trial]:
             continue
         try:
             trial = finish(research_dir, run)
-        except (OSError, ValueError, LedgerError, LegacyRunError, ResearchRepoError) as exc:
+        except (
+            OSError,
+            ValueError,
+            LedgerError,
+            LegacyRunError,
+            ResearchRepoError,
+        ) as exc:
             log.warning("pending run %s stays unrecorded: %s", run.run_id, exc)
             continue
         recorded.append(trial)
+        if run.diagnostic:
+            continue
         try:
             tag_run(run.run_dir, trial)
         except (OSError, ValueError, TypeError) as exc:
-            log.warning("could not tag run %s with %s: %s", run.run_id, trial.trial_id, exc)
+            log.warning(
+                "could not tag run %s with %s: %s", run.run_id, trial.trial_id, exc
+            )
     return recorded
 
 

@@ -18,10 +18,17 @@ private research register in `$FWBG_WORKSPACE/research`.
   `research_id`/`note` in the body); each reads only data before the cutoff.
 - A holdout look (`--holdout`) evaluates the frozen setting once on data after
   the card's cutoff; use it when iterating is done. A further look needs `--reason`.
-- Scripts that evaluate strategies outside `python -m fwbg.cli` record every
-  evaluated variant (failed and discarded ones too) with
-  `fwbg.research.study.register_trial(...)`, stating the config they evaluated
-  including its `timeframe` and `end_date`.
+- Use only the registered FWBG CLI, portfolio and dashboard paths for strategy
+  evaluation. Study code may supply inputs, signals and configurations only.
+  Never implement separate fills, costs, sizing, P&L, equity or performance
+  metrics. Extend the shared engine and verify hand-calculated cases first
+  if a capability is missing. Archive legacy scripts. The study register
+  rejects imported performance and holdout looks.
+- Before a new backtest, predeclare the event, direction, horizon, reference
+  population and decision criterion on the private card. Measure the market
+  phenomenon first through registered analysis. For a range break use
+  `fwbg analyze --event-lookback N --max-bars H --near-atr B`.
+  Event diagnostics cannot establish tradable returns.
 - Never set `FWBG_RESEARCH_GATE`; it exists for the test suite only.
 - A strategy is closed only by a deliberate `research verdict`, never after
   one failed configuration.
@@ -30,8 +37,8 @@ private research register in `$FWBG_WORKSPACE/research`.
 
 ## Study scripts
 
-Scripts that test rules outside `python -m fwbg.cli` (monthly regimes, macro
-signals, overlays) get their timing from helpers, not from hand-written shifts.
+Signal definitions for monthly regimes, macro signals and overlays get their
+timing from helpers, not from hand-written shifts.
 These rules came from errors that invalidated earlier studies.
 
 - Monthly rule: take the daily position from

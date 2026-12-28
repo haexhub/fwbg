@@ -3,11 +3,18 @@
 import argparse
 import os
 import sys
+from dataclasses import asdict
+from pathlib import Path
 
 from fwbg_sdk.enums import Timeframe
 
 from fwbg.core.config import StrategyConfig
-from fwbg.exploration.exit_analyzer import analyze_asset, format_terminal_output, write_json
+from fwbg.exploration.events import EventStudy
+from fwbg.exploration.exit_analyzer import (
+    analyze_asset,
+    format_terminal_output,
+    write_json,
+)
 from fwbg.data import config as data_config
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
@@ -15,7 +22,7 @@ from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
 
 def run_analyze(argv):
     parser = argparse.ArgumentParser(
-        description="Analyze optimal TP/SL ranges via MFE/MAE analysis",
+        description="Measure range breakout events or analyze TP/SL ranges via MFE/MAE",
         epilog="""
 Every analysis needs --research-id and --note, reads only data before the
 card's holdout cutoff and is recorded in the research register.
@@ -37,22 +44,58 @@ Examples:
         "--strategy-file", help="Strategy JSON: exit strategy, datasource and timeframe"
     )
     parser.add_argument(
-        "--data-path", metavar="DIR", help="Data directory (overrides the strategy's datasource)"
+        "--data-path",
+        metavar="DIR",
+        help="Data directory (overrides the strategy's datasource)",
     )
     parser.add_argument(
         "--max-bars", type=int, default=48, help="Forward window in bars (default: 48)"
     )
     parser.add_argument(
-        "--output-dir", default=None, help="Output directory (default: {workspace}/test_results/exploration)"
+        "--output-dir",
+        default=None,
+        help="Output directory (default: {workspace}/test_results/exploration)",
+    )
+    event = parser.add_argument_group("range breakout event study")
+    event.add_argument(
+        "--event-lookback", type=int, help="Prior bars forming the range"
+    )
+    event.add_argument(
+        "--near-atr", type=float, help="Near-miss band in ATR (default 0.1)"
+    )
+    event.add_argument(
+        "--stop-atr", type=float, help="Observe stops at this ATR distance"
+    )
+    event.add_argument(
+        "--target-atr", type=float, help="Target ATR distance for stop analysis"
     )
     group = parser.add_argument_group("research register")
-    group.add_argument("--research-id", metavar="S-NNNN", help="research card the analysis serves")
+    group.add_argument(
+        "--research-id", metavar="S-NNNN", help="research card the analysis serves"
+    )
     group.add_argument("--note", help="one line: what the analysis is for")
     group.add_argument("--reason", help="why an identical analysis runs again")
     args = parser.parse_args(argv)
 
+    study = None
+    if args.event_lookback is not None:
+        if args.max_bars < 1:
+            parser.error("--max-bars must be positive")
+        try:
+            study = EventStudy(
+                args.event_lookback,
+                0.1 if args.near_atr is None else args.near_atr,
+                args.stop_atr,
+                args.target_atr,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif any(x is not None for x in (args.near_atr, args.stop_atr, args.target_atr)):
+        parser.error("event options require --event-lookback")
+
     if args.output_dir is None:
         from fwbg.results.storage import RESULTS_BASE_PATH
+
         args.output_dir = os.path.join(RESULTS_BASE_PATH, "exploration")
 
     if not args.asset and not args.asset_class:
@@ -69,15 +112,19 @@ Examples:
                 timeframe = Timeframe.from_str(strategy.timeframe).canonical
         except (OSError, ValueError) as exc:
             parser.error(f"--strategy-file {args.strategy_file}: {exc}")
-        exit_strategy, exit_params = _exit_strategy(strategy, exit_strategy, exit_params)
+        exit_strategy, exit_params = _exit_strategy(
+            strategy, exit_strategy, exit_params
+        )
 
     data_config.use_data_path(strategy.datasource, args.data_path)
     files = _resolve_files(args.asset, args.asset_class, timeframe)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
     if gate_enabled():
         if not args.research_id:
-            parser.error("--research-id S-NNNN is required: the register must know which data "
-                         "shaped a strategy")
+            parser.error(
+                "--research-id S-NNNN is required: the register must know which data "
+                "shaped a strategy"
+            )
         config = analysis_config(
             exit_strategy,
             exit_params,
@@ -87,12 +134,53 @@ Examples:
             data_path=os.path.abspath(args.data_path) if args.data_path else None,
             **window,
         )
-        window = _record_analysis(args, config, files)
+        if study is not None:
+            config.pop("exit_strategies")
+            config.update(analysis="range_breakout", event=asdict(study), atr_period=14)
+
+            def produce(output: Path, allowed: dict[str, str | None]) -> None:
+                _write_reports(
+                    files,
+                    output,
+                    exit_strategy,
+                    exit_params,
+                    args.max_bars,
+                    allowed,
+                    study,
+                )
+
+            _record_analysis(
+                args, config, files, event_reports=(Path(args.output_dir), produce)
+            )
+            return
+        _, window = _record_analysis(args, config, files)
     else:
-        print(f"Warning: {GATE_ENV}=off - this analysis is neither gated nor recorded",
-              file=sys.stderr)
+        print(
+            f"Warning: {GATE_ENV}=off - this analysis is neither gated nor recorded",
+            file=sys.stderr,
+        )
     os.makedirs(args.output_dir, exist_ok=True)
 
+    _write_reports(
+        files,
+        Path(args.output_dir),
+        exit_strategy,
+        exit_params,
+        args.max_bars,
+        window,
+        study,
+    )
+
+
+def _write_reports(
+    files: list[str],
+    output: Path,
+    exit_strategy: str,
+    exit_params: dict,
+    max_bars: int,
+    window: dict[str, str | None],
+    study: EventStudy | None,
+) -> None:
     for data_file in files:
         symbol = os.path.basename(data_file).replace(".csv", "")
         print(f"\n{'=' * 60}")
@@ -100,34 +188,46 @@ Examples:
         print(f"{'=' * 60}")
 
         result = analyze_asset(
-            data_file, exit_strategy, exit_params, args.max_bars,
-            window["start_date"], window["end_date"],
+            data_file,
+            exit_strategy,
+            exit_params,
+            max_bars,
+            window["start_date"],
+            window["end_date"],
+            event_study=study,
         )
         print(format_terminal_output(result))
 
-        out_path = os.path.join(args.output_dir, f"{symbol}.json")
+        suffix = ".events.json" if study else ".json"
+        out_path = os.path.join(output, symbol + suffix)
         write_json(result, out_path)
         print(f"\n  -> {out_path}")
 
 
-def _record_analysis(args, config, files):
-    """Put the analysis on record before it reads data; return its window.
+def _record_analysis(args, config, files, *, event_reports=None):
+    """Put the analysis on record before it reads data; return the trial and its window.
 
     Exits with 2 if the register refuses it (see :func:`record_analysis`).
     """
     try:
         trial, window = record_analysis(
-            args.research_id, config, [_file_symbol(path) for path in files], args.note,
+            args.research_id,
+            config,
+            [_file_symbol(path) for path in files],
+            args.note,
             reason=args.reason,
+            event_reports=event_reports,
         )
     except GateDenied as exc:
         print("Research gate refused the analysis:", file=sys.stderr)
         for denial in exc.denials:
             print(f"  - [{denial.code.value}] {denial.message}", file=sys.stderr)
         raise SystemExit(2) from None
-    print(f"Research: recorded as {trial.trial_id} of {trial.strategy}; "
-          f"data before {window['end_date']} (end exclusive)")
-    return window
+    print(
+        f"Research: recorded as {trial.trial_id} of {trial.strategy}; "
+        f"data before {window['end_date']} (end exclusive)"
+    )
+    return trial, window
 
 
 def _file_symbol(path):
@@ -169,7 +269,9 @@ def _resolve_files(asset, asset_class, timeframe):
         raise FileNotFoundError(f"Data file not found: {asset}")
 
     if not data_config.DATA_PATH:
-        raise FileNotFoundError("DATA_PATH not configured — set 'datasource' in strategy or use --data-path")
+        raise FileNotFoundError(
+            "DATA_PATH not configured — set 'datasource' in strategy or use --data-path"
+        )
 
     from fwbg.data.assets import AssetRegistry
 

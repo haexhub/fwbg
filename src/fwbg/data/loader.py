@@ -24,7 +24,13 @@ def _has_header(path):
         # Kein Header hat Datum wie "2024-01-01" oder Zahl
         # Datum erkennen: enthält "-" und besteht aus digits/hyphens
         is_date = "-" in first_col and all(c in "0123456789- :" for c in first_col)
-        return not is_date  # Hat Header wenn NICHT Datum
+        if is_date:
+            return False
+        try:
+            # Epoch seconds or milliseconds, not a row number.
+            return not (float(first_col.strip('"')) > 1e9)
+        except ValueError:
+            return True
 
 
 def _validate_ohlc(df, path):
@@ -70,9 +76,9 @@ def _parse_timestamp_col(series):
     try:
         val = float(sample)
         if val > 1e12:
-            return pd.to_datetime(series, unit="ms")
+            return pd.to_datetime(pd.to_numeric(series), unit="ms")
         if val > 1e9:
-            return pd.to_datetime(series, unit="s")
+            return pd.to_datetime(pd.to_numeric(series), unit="s")
     except (ValueError, TypeError):
         pass
     try:
@@ -116,16 +122,27 @@ def apply_date_window(
     return df.loc[df.index < end]
 
 
-def load_data_aligned(path: str) -> pd.DataFrame | None:
+def load_data_aligned(
+    path: str,
+    *,
+    require_ohlc: bool = False,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> pd.DataFrame | None:
     """Lädt OHLC-Daten aus CSV; der Index ist naive UTC.
 
+    require_ohlc disables the close-only fallback and checks header order.
     Returns None only for a missing or empty file; unreadable or invalid data
     (parse errors, non-numeric or non-positive OHLC) raises.
     """
     try:
         # Prüfe ob Header vorhanden
         has_header = _has_header(path)
-        df_raw = pd.read_csv(path, header=0 if has_header else None)
+        windowed = bool(start_date or end_date)
+        # Keep out-of-window prices from influencing numeric type inference.
+        df_raw = pd.read_csv(
+            path, header=0 if has_header else None, dtype=str if windowed else None
+        )
         if df_raw.empty:
             log.warning("load_data_aligned: %s has no data rows", path)
             return None
@@ -143,6 +160,20 @@ def load_data_aligned(path: str) -> pd.DataFrame | None:
                 start = 1 if first_val < 1e6 else 0
             except (ValueError, TypeError):
                 start = 0
+
+        if require_ohlc:
+            prices = df_raw.columns[start + 1 : start + 5]
+            expected = ("open", "high", "low", "close")
+            if len(prices) != 4 or (
+                has_header
+                and any(
+                    str(label).strip().lower() not in (name, name[0])
+                    for label, name in zip(prices, expected)
+                )
+            ):
+                raise ValueError(
+                    "event analysis requires observed OHLC columns in order"
+                )
 
         if len(df_raw.columns) >= start + 6:
             # 6 Spalten: T, O, H, L, C, V
@@ -169,6 +200,13 @@ def load_data_aligned(path: str) -> pd.DataFrame | None:
         if df["T"].dt.tz is not None:
             df["T"] = df["T"].dt.tz_convert("UTC").dt.tz_localize(None)
         df = df.set_index("T")
+
+        if windowed:
+            df = apply_date_window(df, start_date, end_date).copy()
+            for column in df.columns:
+                df[column] = pd.to_numeric(
+                    df[column], errors="coerce" if column == "V" else "raise"
+                )
 
         # Validate OHLC data
         _validate_ohlc(df, path)

@@ -1,4 +1,5 @@
 """Tests for the consolidated trade-metrics utility module."""
+
 import math
 
 import pytest
@@ -75,3 +76,64 @@ def test_profit_factor_no_losses():
 
 def test_profit_factor_empty():
     assert profit_factor([]) == 0.0
+
+
+def test_first_loss_drawdown_matches_across_models():
+    import pandas as pd
+
+    from fwbg.optimization.sleeves import portfolio_metrics
+    from fwbg.portfolio.engine import summarize
+    from fwbg.simulation.trade import calculate_max_drawdown
+
+    dates = pd.date_range("2024-01-01", periods=3)
+    equity = pd.DataFrame({"trend": [100, 80, 100], "cash": 100}, index=dates)
+    returns = pd.Series([-0.20, 0.25], index=dates[1:])
+    assert calculate_max_drawdown([-1, 1], 0.2, 1.25) == pytest.approx(0.20)
+    assert summarize(equity)["trend"]["max_drawdown"] == pytest.approx(-0.20)
+    assert portfolio_metrics(returns, 2)["max_drawdown"] == pytest.approx(0.20)
+
+
+def test_negative_equity_preserves_drawdown_and_report(tmp_path):
+    import json
+    import pandas as pd
+
+    from fwbg.optimization.sleeves import _write, portfolio_metrics
+
+    returns = pd.Series([0.1, -1.5], index=pd.date_range("2024-01-01", periods=2))
+    metrics = portfolio_metrics(returns, 2)
+    _write(tmp_path, {"metrics": metrics})
+    saved = json.loads((tmp_path / "results.json").read_text())["metrics"]
+    assert saved["annual_return"] is None
+    assert saved["max_drawdown"] == pytest.approx(1.5)
+
+
+def test_annualization_overflow_preserves_drawdown():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([10.0, 10.5], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["annual_return"] is None
+    assert result["max_drawdown"] == 0
+
+
+def test_daily_period_includes_first_compounded_return():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([0.005, 0.006], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["annual_return"] == round(
+        ((1.005 * 1.006) ** (365.25 / 2) - 1) * 100, 2
+    )
+
+
+def test_constant_losses_preserve_metrics():
+    import pandas as pd
+    from fwbg.optimization.sleeves import portfolio_metrics
+
+    returns = pd.Series([-0.1, -0.1], index=pd.date_range("2024-01-01", periods=2))
+    result = portfolio_metrics(returns, 2)
+    assert result["sharpe"] is None
+    assert result["max_drawdown"] == pytest.approx(0.19)
+    assert result["win_rate"] == 0

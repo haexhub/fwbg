@@ -38,6 +38,33 @@ pip install -e ".[dev]"
 # into the same environment (pip install -e <path to the fwbg-premium checkout>)
 ```
 
+### Research before execution
+
+Check the private register with `fwbg research list` and `fwbg research show`.
+Before trying a new rule, record the event, direction, horizon, reference and
+decision criterion on a card. For a range break on a timestamped OHLC file,
+choose parameters in advance. Reports are grouped by card and trial ID.
+
+```bash
+fwbg analyze "$ASSET_FILE" --event-lookback 20 --max-bars 12 --near-atr 0.1 \
+  --stop-atr 1 --target-atr 2 --research-id "$CARD" --note "$NOTE" \
+  --output-dir "$REPORT_DIR"
+```
+
+The `.events.json` report measures the close against the preceding range.
+A strict break is a signal. A touch or a miss within the band is a separate
+observation. Moves start at the next open and use ATR(14) at the signal.
+The reference includes **all** eligible windows, including the signals.
+Windows may overlap. The optional stop and target use the fixed-barrier
+engine without costs. Only stops with a later bar count as observable.
+A later target touch alone cannot establish that widening a stop improves P&L.
+
+For performance, use the registered strategy or portfolio runner with
+`--research-id` and `--note`. Supply `--reason` on a repeat. Legacy studies
+must migrate signal generation to shared inputs or plugins. Independent
+metrics and holdout imports through `register_trial` are rejected. Historical
+records remain unchanged.
+
 ### Optimizer
 
 ```bash
