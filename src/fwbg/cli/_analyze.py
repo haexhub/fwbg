@@ -15,7 +15,10 @@ from fwbg.exploration.exit_analyzer import (
     format_terminal_output,
     write_json,
 )
+from fwbg.exploration.quiet import QuietStudy, analyze_quiet_phases, format_quiet_phases
 from fwbg.data import config as data_config
+from fwbg.data.loader import load_data_aligned
+from fwbg.data.resample import resample_ohlcv
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
 
@@ -35,7 +38,11 @@ Examples:
         """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("asset", nargs="?", help="Asset file (e.g. BRENT_HOUR.csv)")
+    parser.add_argument(
+        "asset",
+        nargs="*",
+        help="Asset file (e.g. BRENT_HOUR.csv); several only for a quiet-phase study",
+    )
     parser.add_argument(
         "--asset-class",
         help="Analyze all assets of a class (FOREX, INDEX, COMMODITY, CRYPTO)",
@@ -74,6 +81,15 @@ Examples:
         action="store_true",
         help="Also simulate one re-entry after a later close recovers the original fill",
     )
+    quiet = parser.add_argument_group("quiet-phase study")
+    quiet.add_argument(
+        "--quiet-split",
+        metavar="YYYY-MM-DD",
+        help="Study sideways phases of all assets together; confirmation starts here",
+    )
+    quiet.add_argument(
+        "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
+    )
     group = parser.add_argument_group("research register")
     group.add_argument(
         "--research-id", metavar="S-NNNN", help="research card the analysis serves"
@@ -101,6 +117,23 @@ Examples:
     ):
         parser.error("event options require --event-lookback")
 
+    quiet_study = None
+    if args.quiet_split is not None:
+        if study is not None:
+            parser.error("--quiet-split and --event-lookback are separate studies")
+        if args.max_bars < 1:
+            parser.error("--max-bars must be positive")
+        try:
+            quiet_study = QuietStudy(args.quiet_split)
+            if args.resample:
+                args.resample = Timeframe.from_str(args.resample).canonical
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif args.resample:
+        parser.error("--resample requires --quiet-split")
+    elif len(args.asset) > 1:
+        parser.error("several assets require --quiet-split")
+
     if args.output_dir is None:
         from fwbg.results.storage import RESULTS_BASE_PATH
 
@@ -125,7 +158,11 @@ Examples:
         )
 
     data_config.use_data_path(strategy.datasource, args.data_path)
-    files = _resolve_files(args.asset, args.asset_class, timeframe)
+    files = [
+        path
+        for asset in args.asset or [None]
+        for path in _resolve_files(asset, args.asset_class, timeframe)
+    ]
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
     if gate_enabled():
         if not args.research_id:
@@ -142,6 +179,21 @@ Examples:
             data_path=os.path.abspath(args.data_path) if args.data_path else None,
             **window,
         )
+        if quiet_study is not None:
+            config.pop("exit_strategies")
+            config.update(analysis="quiet_phase", study=asdict(quiet_study))
+            config["timeframe"] = args.resample or config["timeframe"]
+
+            def produce_quiet(output: Path, allowed: dict[str, str | None]) -> None:
+                _write_quiet_report(files, output, quiet_study, args, allowed)
+
+            _record_analysis(
+                args,
+                config,
+                files,
+                event_reports=(Path(args.output_dir), produce_quiet),
+            )
+            return
         if study is not None:
             config.pop("exit_strategies")
             config.update(analysis="range_breakout", event=asdict(study), atr_period=14)
@@ -168,6 +220,9 @@ Examples:
             file=sys.stderr,
         )
     os.makedirs(args.output_dir, exist_ok=True)
+    if quiet_study is not None:
+        _write_quiet_report(files, Path(args.output_dir), quiet_study, args, window)
+        return
 
     _write_reports(
         files,
@@ -210,6 +265,31 @@ def _write_reports(
         out_path = os.path.join(output, symbol + suffix)
         write_json(result, out_path)
         print(f"\n  -> {out_path}")
+
+
+def _write_quiet_report(
+    files: list[str],
+    output: Path,
+    study: QuietStudy,
+    args: argparse.Namespace,
+    window: dict[str, str | None],
+) -> None:
+    markets = {}
+    for path in files:
+        prices = load_data_aligned(path, require_ohlc=True, **window)
+        if prices is None or prices.empty:
+            raise ValueError(f"{path} has no data in the window {window}")
+        if not prices.index.is_monotonic_increasing or not prices.index.is_unique:
+            raise ValueError(f"{path}: the study requires unique ordered timestamps")
+        if args.resample:
+            prices = resample_ohlcv(prices, args.resample)
+        markets[_file_symbol(path)] = prices
+    result = analyze_quiet_phases(markets, study, args.max_bars)
+    result["window"] = {"start": window["start_date"], "end": window["end_date"]}
+    print(format_quiet_phases(result))
+    out_path = output / "quiet_phase.json"
+    write_json(result, out_path)
+    print(f"\n  -> {out_path}")
 
 
 def _record_analysis(args, config, files, *, event_reports=None):

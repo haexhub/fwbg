@@ -214,3 +214,47 @@ def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision)
     assert read_pending(gated) == []
     if collision:
         assert report.read_text() == "other register"
+
+
+def test_quiet_study_is_one_trial_over_all_assets_before_the_cutoff(tmp_path, gated):
+    files = [tmp_path / "EURUSD_HOUR.csv", tmp_path / "GBPUSD_HOUR.csv"]
+    for path in files:
+        write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            *map(str, files),
+            "--quiet-split",
+            "2025-01-01",
+            "--resample",
+            "HOUR_4",
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+            "--research-id",
+            "S-0007",
+            "--note",
+            "quiet phases",
+        ]
+    )
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.window == {"start": None, "end": CUTOFF}
+    report = tmp_path / "out" / "S-0007" / trial.trial_id / "quiet_phase.json"
+    result = json.loads(report.read_text(encoding="utf-8"))
+    assert result["symbols"] == ["EURUSD", "GBPUSD"]
+    assert result["window"]["end"] == CUTOFF
+    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    config = json.loads(stored.read_text(encoding="utf-8"))
+    assert config["symbols"] == ["EURUSD", "GBPUSD"]
+    assert config["strategy"]["timeframe"] == "HOUR_4"
+    assert config["strategy"]["study"]["split"] == "2025-01-01"
+
+
+@pytest.mark.parametrize(
+    "extra", [["other.csv"], ["--resample", "HOUR_4"], ["--quiet-split", "soon"]]
+)
+def test_quiet_options_are_checked_before_anything_is_recorded(tmp_path, gated, extra):
+    with pytest.raises(SystemExit) as exc:
+        analyze(tmp_path, *extra, "--research-id", "S-0007", "--note", "x")
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
