@@ -6,9 +6,12 @@ import pytest
 
 from fwbg.exploration import triangle
 from fwbg.exploration.triangle import (
-    DIRECTION,
+    FAILED,
+    STEEP,
+    TIGHT,
     TriangleStudy,
     analyze_triangles,
+    side_stability,
     triangle_breaks,
     triangle_trades,
 )
@@ -109,17 +112,47 @@ def test_no_break_is_taken_while_a_trade_is_open(monkeypatch):
     assert (np.diff(prices.index.get_indexer(trades.index)) >= 200).all()
 
 
-@pytest.mark.parametrize("planted", [False, True])
+def test_the_opposite_break_after_a_failed_break():
+    # Up at bar 55, back inside, then below the lower side as it was at bar 55.
+    prices = bars(TURNS, [109, 109, 115, 112, 108, 101, 99])
+    events = triangle_breaks(prices, STUDY)
+    failed = events[events["failed"]].iloc[-1]
+    assert failed["bar"] == 58 and failed["side"] == -1
+    assert failed["tight_stop"] == 101
+    never_back = bars(TURNS, [109, 109, 115, 116, 117, 118, 119])
+    assert not triangle_breaks(never_back, STUDY)["failed"].any()
+
+
+def test_a_tight_stop_keeps_a_minimum_distance():
+    prices, study = walk(4), TriangleStudy(split="2013-01-01")
+    wide = triangle_trades(prices, study, 72)["even_rate"].mean()
+    tight = triangle_trades(prices, study, 72, tight=True)["even_rate"]
+    assert tight.mean() < wide
+    assert tight.min() > 0
+
+
+def test_stability_reports_angles_and_both_outcomes():
+    sides = side_stability(walk(5), TriangleStudy(split="2013-01-01"))
+    assert len(sides) > 50
+    assert sides["degrees"].between(0, 90).all()
+    assert 0 < sides["holds"].mean() < 1
+
+
+@pytest.mark.parametrize("planted", [None, False, True])
 def test_only_a_planted_follow_through_is_found(planted):
-    study = TriangleStudy(split="2013-01-01", tests=2)
+    """Planted after no break, after first breaks or after failed ones."""
+    study = TriangleStudy(split="2013-01-01", tests=3)
     markets = {}
     for seed in range(8):
         prices = walk(seed)
-        if planted:
+        if planted is not None:
+            events = triangle_breaks(prices, study)
             push = np.zeros(len(prices))
-            for event in triangle_breaks(prices, study).itertuples():
+            for event in events[events["failed"] == planted].itertuples():
                 push[event.bar + 1 : event.bar + 31] = event.side * 0.6
             prices = prices.add(np.cumsum(push), axis=0)
         markets[f"S{seed}"] = prices
-    result = analyze_triangles(markets, study, 72)
-    assert result["tests"][DIRECTION]["passes"] is planted
+    tests = analyze_triangles(markets, study, 72)["tests"]
+    assert not tests[STEEP]["passes"]
+    assert tests[TIGHT]["passes"] is (planted is False)
+    assert tests[FAILED]["passes"] is (planted is True)

@@ -26,6 +26,7 @@ from fwbg.exploration.quiet import (
 from fwbg.simulation.numba_core import _simulate_trade_numba
 
 FloatArray = NDArray[np.float64]
+Triangles = tuple[NDArray[np.int64], FloatArray]
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,8 @@ class TriangleStudy:
     break_share: float = 0.05
     # Fixed sides expire after this share of the triangle's length.
     life_share: float = 1 / 3
+    # A tight stop is still at least this share of the mean true range away.
+    min_risk: float = 0.5
     tests: int = 1
 
     def __post_init__(self) -> None:
@@ -196,10 +199,9 @@ def _find_breaks(
     return side, confirmed
 
 
-def triangle_breaks(prices: pd.DataFrame, study: TriangleStudy) -> pd.DataFrame:
-    """One row per break, known at its close: side, stop level and target distance."""
+def _triangles(prices: pd.DataFrame, study: TriangleStudy) -> Triangles:
     open_, high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "OHLC")
-    length, shape = _find_triangles(
+    found: Triangles = _find_triangles(
         np.maximum(open_, close),
         np.minimum(open_, close),
         high,
@@ -214,6 +216,33 @@ def triangle_breaks(prices: pd.DataFrame, study: TriangleStudy) -> pd.DataFrame:
         study.touch_share,
         study.touch_bars,
     )
+    return found
+
+
+def _opposite_break(
+    close: FloatArray, bar: int, side: int, levels: tuple[float, float], bars: int
+) -> int | None:
+    """First close beyond the far level after a close back inside the near one."""
+    near, far = levels
+    inside = False
+    for t in range(bar + 1, min(len(close), bar + bars + 1)):
+        inside = inside or side * (close[t] - near) < 0
+        if inside and side * (close[t] - far) < 0:
+            return t
+    return None
+
+
+def triangle_breaks(
+    prices: pd.DataFrame, study: TriangleStudy, found: Triangles | None = None
+) -> pd.DataFrame:
+    """One row per break, known at its close.
+
+    ``failed`` marks the break of the other side after a break that closed back
+    inside; both sides then count at the level they had at the first break, for
+    as many bars as the triangle was long.
+    """
+    high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "HLC")
+    length, shape = found or _triangles(prices, study)
     side, confirmed = _find_breaks(
         close,
         length,
@@ -224,30 +253,55 @@ def triangle_breaks(prices: pd.DataFrame, study: TriangleStudy) -> pd.DataFrame:
     )
     rows = []
     for t in np.flatnonzero(side):
-        j = confirmed[t]
+        j, way = confirmed[t], int(side[t])
         bars = int(length[j])
         start = j - bars + 1
-        # The stop lies beyond the last swing against the break.
-        recent = slice(t - max(3, bars // 3), t + 1)
-        rows.append(
-            {
-                "bar": int(t),
-                "side": int(side[t]),
-                "start": int(start),
-                "confirmed": int(j),
-                "stop": low[recent].min() if side[t] > 0 else high[recent].max(),
-                "target_distance": shape[j, 0],
-                "trend": np.sign(close[start] - close[start - bars])
-                if start >= bars
-                else 0.0,
-            }
-        )
-    columns = "bar side start confirmed stop target_distance trend".split()
-    return pd.DataFrame(rows, columns=columns)
+        height, upper, down, lower, up = shape[j]
+        ceiling, floor = upper + down * (t - j), lower + up * (t - j)
+        margin = study.break_share * height
+        shared = {
+            "start": int(start),
+            "confirmed": int(j),
+            "target_distance": height,
+            "slope": max(abs(down), abs(up)),
+        }
+        levels = (ceiling, floor - margin) if way > 0 else (floor, ceiling + margin)
+        events = [(int(t), way, False)]
+        opposite = _opposite_break(close, t, way, levels, bars)
+        if opposite is not None:
+            events.append((opposite, -way, True))
+        for bar, direction, failed in events:
+            # The stop lies beyond the last swing against the break.
+            recent = slice(bar - max(3, bars // 3), bar + 1)
+            extreme = low if direction > 0 else high
+            rows.append(
+                {
+                    "bar": bar,
+                    "side": direction,
+                    "failed": failed,
+                    "stop": low[recent].min() if direction > 0 else high[recent].max(),
+                    "tight_stop": extreme[bar],
+                    **shared,
+                }
+            )
+    columns = "bar side failed start confirmed stop tight_stop target_distance slope"
+    frame = pd.DataFrame(rows, columns=columns.split())
+    # Several first breaks can fail at the same bar; the latest triangle counts.
+    return (
+        frame.sort_values(["bar", "failed", "confirmed"], kind="stable")
+        .drop_duplicates(["bar", "failed"], keep="last")
+        .reset_index(drop=True)
+    )
 
 
 def triangle_trades(
-    prices: pd.DataFrame, study: TriangleStudy, horizon: int
+    prices: pd.DataFrame,
+    study: TriangleStudy,
+    horizon: int,
+    *,
+    found: Triangles | None = None,
+    failed: bool = False,
+    tight: bool = False,
 ) -> pd.DataFrame:
     """What comes first after each break, for the break and for its reverse.
 
@@ -256,19 +310,24 @@ def triangle_trades(
     """
     arrays = [prices[c].to_numpy(dtype=np.float64) for c in "OCHL"]
     open_ = arrays[0]
-    period = phase_frame(prices, QuietStudy(study.split), horizon)["period"]
+    phases = phase_frame(prices, QuietStudy(study.split), horizon)
+    period, scale = phases["period"], phases["scale"].to_numpy()
+    events = triangle_breaks(prices, study, found)
     rows, free = [], 0
-    for event in triangle_breaks(prices, study).itertuples():
+    for event in events[events["failed"] == failed].itertuples():
         i, side = event.bar, event.side
-        if i < free or not period.iloc[i]:
+        if i < free or not period.iloc[i] or not scale[i] > 0:
             continue
-        risk = side * (open_[i + 1] - event.stop)
+        risk = side * (open_[i + 1] - (event.tight_stop if tight else event.stop))
+        if tight:
+            risk = max(risk, study.min_risk * scale[i])
         if risk <= 0:
             continue
         row = {
             "period": period.iloc[i],
             "side": side,
-            "trend": event.trend,
+            # 45 degrees: one mean true range per bar.
+            "degrees": np.degrees(np.arctan(event.slope / scale[i])),
             "even_rate": risk / (risk + event.target_distance),
         }
         for name, direction in (("break", side), ("reverse", -side)):
@@ -280,7 +339,7 @@ def triangle_trades(
             if name == "break":
                 free = exit_bar if reason >= 0 else i + horizon
         rows.append((prices.index[i], row))
-    columns = "period side trend even_rate break_target break_stop reverse_target reverse_stop"
+    columns = "period side degrees even_rate break_target break_stop reverse_target reverse_stop"
     return pd.DataFrame(
         [row for _, row in rows],
         index=pd.DatetimeIndex([time for time, _ in rows]),
@@ -288,35 +347,91 @@ def triangle_trades(
     )
 
 
-DIRECTION, TREND = (
-    "target first: with the break vs reverse trade",
-    "target first: break with trend vs against",
+def side_stability(
+    prices: pd.DataFrame, study: TriangleStudy, found: Triangles | None = None
+) -> pd.DataFrame:
+    """For each side of a confirmed triangle: its angle, and whether the next
+    touch held, meaning no close beyond the break margin until ``touch_bars`` later.
+
+    Triangles are taken one after the other, never two during the life of one.
+    """
+    high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "HLC")
+    scale = phase_frame(prices, QuietStudy(study.split), 1)["scale"].to_numpy()
+    length, shape = found or _triangles(prices, study)
+    rows, free = [], 0
+    for j in np.flatnonzero(length):
+        life = int(length[j] * study.life_share)
+        if j < free or not scale[j] > 0 or j + life + study.touch_bars >= len(close):
+            continue
+        free = j + life + study.touch_bars + 1
+        height, upper, down, lower, up = shape[j]
+        for sign, level, slope, wick in ((1, upper, down, high), (-1, lower, up, low)):
+            for t in range(j + 1, j + life + 1):
+                if sign * (wick[t] - (level + slope * (t - j))) < (
+                    -study.touch_share * height
+                ):
+                    continue
+                after = np.arange(t, t + study.touch_bars + 1)
+                beyond = sign * (close[after] - (level + slope * (after - j)))
+                rows.append(
+                    {
+                        "degrees": np.degrees(np.arctan(abs(slope) / scale[j])),
+                        "holds": bool((beyond <= study.break_share * height).all()),
+                    }
+                )
+                break
+    return pd.DataFrame(rows, columns=["degrees", "holds"])
+
+
+STEEP, TIGHT, FAILED = (
+    "edge of the break: flat vs steep sides",
+    "target first, tight stop: break vs reverse trade",
+    "target first after a failed break: opposite break vs reverse trade",
 )
+ANGLES = (0, 2, 4, 6, 8, 10, 15, 90)
 
 
-def _compared(trades: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    def group(rows: pd.DataFrame, trade: str, first: bool) -> pd.DataFrame:
-        return pd.DataFrame(
-            {
-                "first": first,
-                "target": rows[f"{trade}_target"].astype(bool),
-                "stop": rows[f"{trade}_stop"].astype(bool),
-                "even_rate": rows["even_rate"].astype(float),
-            }
-        )
+def _pairs(trades: pd.DataFrame) -> pd.DataFrame:
+    """Each trade next to its reverse."""
+    return pd.concat(
+        [
+            pd.DataFrame(
+                {
+                    "first": name == "break",
+                    "value": trades[f"{name}_target"].astype(float),
+                    "stop": trades[f"{name}_stop"].astype(float),
+                    "even_rate": trades["even_rate"].astype(float),
+                }
+            )
+            for name in ("break", "reverse")
+        ]
+    )
 
-    along = trades["side"] * trades["trend"]
-    return {
-        DIRECTION: pd.concat(
-            [group(trades, "break", True), group(trades, "reverse", False)]
-        ),
-        TREND: pd.concat(
-            [
-                group(trades[along > 0], "break", True),
-                group(trades[along < 0], "break", False),
-            ]
-        ),
-    }
+
+def _by_angle(trades: pd.DataFrame, median: float) -> pd.DataFrame:
+    """The edge, target of the break minus target of its reverse, of flat and
+    steep triangles; it is free of the distances, which differ between them."""
+    edge = trades["break_target"].astype(float) - trades["reverse_target"].astype(float)
+    return pd.DataFrame(
+        {
+            "first": trades["degrees"] <= median,
+            "value": edge,
+            "stop": trades["break_stop"].astype(float),
+            "even_rate": trades["even_rate"].astype(float),
+        }
+    )
+
+
+def _angle_table(rows: pd.DataFrame, value: str) -> list[dict]:
+    bins = pd.cut(rows["degrees"], ANGLES, include_lowest=True)
+    return [
+        {
+            "degrees": f"{int(max(0, k.left))}-{int(k.right)}",
+            "count": len(part),
+            value: float(part[value].mean()) if len(part) else None,
+        }
+        for k, part in rows.groupby(bins, observed=False)
+    ]
 
 
 def analyze_triangles(
@@ -324,10 +439,27 @@ def analyze_triangles(
 ) -> dict:
     """Rates of both groups and the pooled effect of each test, by period."""
     tables: dict[tuple[str, str], list[pd.DataFrame]] = {}
+    sides, plain = [], []
     for prices in markets.values():
-        trades = triangle_trades(prices, study, horizon)
+        found = _triangles(prices, study)
+        first = triangle_trades(prices, study, horizon, found=found)
+        tight = triangle_trades(prices, study, horizon, found=found, tight=True)
+        failed = triangle_trades(
+            prices, study, horizon, found=found, failed=True, tight=True
+        )
+        median = first["degrees"][first["period"] == PERIODS[0]].median()
+        sides.append(side_stability(prices, study, found))
+        plain.append(first)
         for period in PERIODS:
-            for name, table in _compared(trades[trades["period"] == period]).items():
+
+            def now(trades: pd.DataFrame, period: str = period) -> pd.DataFrame:
+                return trades[trades["period"] == period]
+
+            for name, table in (
+                (STEEP, _by_angle(now(first), median)),
+                (TIGHT, _pairs(now(tight))),
+                (FAILED, _pairs(now(failed))),
+            ):
                 tables.setdefault((name, period), []).append(table)
     tests: dict[str, dict] = {}
     groups: dict[str, dict] = {}
@@ -336,7 +468,7 @@ def analyze_triangles(
         groups.setdefault(name, {})[period] = {
             key: {
                 "count": len(part),
-                "rate": float(part["target"].mean()) if len(part) else None,
+                "rate": float(part["value"].mean()) if len(part) else None,
                 "stop_rate": float(part["stop"].mean()) if len(part) else None,
                 # Target rate of a price without direction, given both distances.
                 "even_rate": float(part["even_rate"].mean()) if len(part) else None,
@@ -347,10 +479,14 @@ def analyze_triangles(
             )
         }
         tests.setdefault(name, {})[period] = compare_groups(
-            parts, "first", "target", 1.0, study.tests
+            parts, "first", "value", 1.0, study.tests
         )
     for result in tests.values():
         result["passes"] = passes(result)
+    trades = pd.concat(plain)
+    trades["edge"] = trades["break_target"].astype(float) - trades[
+        "reverse_target"
+    ].astype(float)
     return {
         "analysis": "triangle",
         "notice": "Descriptive: first touch of target or stop without costs; no P&L.",
@@ -359,4 +495,6 @@ def analyze_triangles(
         "symbols": sorted(markets),
         "groups": groups,
         "tests": tests,
+        "stability_by_angle": _angle_table(pd.concat(sides), "holds"),
+        "edge_by_angle": _angle_table(trades, "edge"),
     }
