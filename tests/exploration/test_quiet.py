@@ -122,3 +122,61 @@ def test_outcomes_crossing_the_split_belong_to_no_period():
     assert (out["end"][period == "discovery"] < split).all()
     assert (out.index[period == "confirmation"] >= split).all()
     assert period[out["end"].isna()].eq("").all()
+
+
+def test_extended_phase_matches_hand_calculation():
+    study = QuietStudy(
+        split="2024-01-03",
+        lookback=2,
+        scale_bars=2,
+        rank_bars=2,
+        quiet_rank=1,
+        trend_bars=1,
+        recent_bars=1,
+        extend=1.5,
+        min_bars=4,
+        max_bars=10,
+    )
+    # Bars 4..8 stay inside 99..102; bar 3 would widen the box beyond 1.5 times 2.
+    rows = [(90, 92, 88, 90)] * 2 + [(94, 96, 92, 94), (98, 100, 96, 100)]
+    rows += [(100, 102, 100, 101)] + [(100, 101, 99, 100)] * 4
+    rows += [(101, 104, 101, 103), (103, 104, 102, 103)]
+    out = phase_frame(frame(rows), study, horizon=1)
+    row = out.iloc[8]
+    assert row["quiet"] and row["duration"] == 5
+    assert row["scale"] == 6  # true ranges of bars 2 and 3: |96-90| and |100-94|
+    assert row["ratio"] == pytest.approx(3 / 6 / np.sqrt(5))
+    assert row["position"] == pytest.approx(1 / 3)
+    assert row["trend"] == 1  # bar 2 to bar 3: 94 to 100
+    # Bar 9 closes above the phase's 102, not merely above the core window's 101.
+    assert out["breakout"].iloc[9] == 1
+    assert out["distance"].iloc[9] == pytest.approx(1 / out["scale"].iloc[9])
+
+
+def test_a_drifting_window_is_no_extended_phase():
+    prices = random_walk(3000)
+    study = QuietStudy(split="2010-06-01", extend=1.25, min_bars=36, max_drift=0.5)
+    out = phase_frame(prices, study, 24)
+    phases = out[out["quiet"]]
+    assert len(phases) and len(phases) < out["core_quiet"].sum()
+    assert (phases["duration"] >= 36).all()
+    for time, row in phases.iterrows():
+        i = prices.index.get_loc(time)
+        first = i - int(row["duration"]) + 1
+        box = prices.iloc[first : i + 1]
+        height = box["H"].max() - box["L"].min()
+        drift = abs(prices["C"].iloc[i] - prices["C"].iloc[first - 1])
+        assert drift <= 0.5 * height
+
+
+def test_later_bars_never_change_extended_phases():
+    prices = random_walk(1500)
+    changed = prices.copy()
+    changed.iloc[1000:] *= 3
+    study = QuietStudy(split="2010-06-01", extend=1.25)
+    before, after = (
+        phase_frame(p, study, 24).drop(columns=["move", "excursion", "end"]).iloc[:1000]
+        for p in (prices, changed)
+    )
+    pd.testing.assert_frame_equal(before, after)
+    assert before["quiet"].any()

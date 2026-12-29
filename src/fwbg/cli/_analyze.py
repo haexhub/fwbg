@@ -88,6 +88,24 @@ Examples:
         help="Study sideways phases of all assets together; confirmation starts here",
     )
     quiet.add_argument(
+        "--quiet-extend",
+        type=float,
+        metavar="FACTOR",
+        help="Grow each phase to the left within this multiple of its range",
+    )
+    quiet.add_argument(
+        "--quiet-rank",
+        type=float,
+        default=0.2,
+        help="Share of the narrowest recent windows that count as quiet (default: 0.2)",
+    )
+    quiet.add_argument(
+        "--quiet-tests",
+        type=int,
+        default=16,
+        help="Tests in the whole family, earlier studies included (default: 16)",
+    )
+    quiet.add_argument(
         "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
     )
     group = parser.add_argument_group("research register")
@@ -124,13 +142,18 @@ Examples:
         if args.max_bars < 1:
             parser.error("--max-bars must be positive")
         try:
-            quiet_study = QuietStudy(args.quiet_split)
+            quiet_study = QuietStudy(
+                args.quiet_split,
+                quiet_rank=args.quiet_rank,
+                tests=args.quiet_tests,
+                extend=args.quiet_extend,
+            )
             if args.resample:
                 args.resample = Timeframe.from_str(args.resample).canonical
         except ValueError as exc:
             parser.error(str(exc))
-    elif args.resample:
-        parser.error("--resample requires --quiet-split")
+    elif args.resample or args.quiet_extend is not None:
+        parser.error("--resample and --quiet-extend require --quiet-split")
     elif len(args.asset) > 1:
         parser.error("several assets require --quiet-split")
 

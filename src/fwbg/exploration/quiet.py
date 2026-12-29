@@ -17,7 +17,6 @@ LARGE_QUANTILE = 0.8
 MIN_EFFECT = 0.05
 MIN_MARKET_SHARE = 2 / 3
 BOOTSTRAP_DRAWS = 10_000
-TESTS = 16
 # One group: marks the first group, the compared value, the calendar month.
 Sample = tuple[NDArray[np.bool_], NDArray[np.float64], NDArray[np.int64]]
 
@@ -31,9 +30,21 @@ class QuietStudy:
     quiet_rank: float = 0.2
     trend_bars: int = 72
     recent_bars: int = 6
+    # Tests in the whole family, earlier studies of the same question included.
+    tests: int = 16
+    # Grow the phase to the left while its range stays within this multiple of
+    # the core window's range. None keeps the fixed window.
+    extend: float | None = None
+    min_bars: int = 24
+    max_bars: int = 240
+    max_drift: float = 0.75
 
     def __post_init__(self) -> None:
         pd.Timestamp(self.split)
+        if self.tests < 1:
+            raise ValueError("the number of tests must be positive")
+        if self.extend is not None and not self.extend >= 1:
+            raise ValueError("a phase can only grow by a factor of at least 1")
 
 
 def phase_frame(prices: pd.DataFrame, study: QuietStudy, horizon: int) -> pd.DataFrame:
@@ -62,6 +73,10 @@ def phase_frame(prices: pd.DataFrame, study: QuietStudy, horizon: int) -> pd.Dat
     out["breakout"] = (above > 0).astype(int) - (below > 0).astype(int)
     out["distance"] = np.maximum(above, below) / out["scale"]
 
+    out["core_quiet"] = out["quiet"]
+    if study.extend is not None:
+        _extend_phases(out, prices, true_range, study)
+
     entry = open_.shift(-1)
     out["move"] = (close.shift(-horizon) - entry) / out["scale"]
     up = high.rolling(horizon).max().shift(-horizon) - entry
@@ -75,6 +90,60 @@ def phase_frame(prices: pd.DataFrame, study: QuietStudy, horizon: int) -> pd.Dat
     return out
 
 
+def _extend_phases(
+    out: pd.DataFrame, prices: pd.DataFrame, true_range: pd.Series, study: QuietStudy
+) -> None:
+    """Replace the fixed window of quiet bars by the whole sideways phase, in place.
+
+    Bars whose phase is too short or ends too far from where it began stop
+    being quiet. A breakout is measured against the phase of the bar before.
+    """
+    assert study.extend is not None
+    high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "HLC")
+    scales = true_range.rolling(study.scale_bars).mean().to_numpy()
+    columns = [
+        "scale",
+        "ratio",
+        "duration",
+        "position",
+        "trend",
+        "breakout",
+        "distance",
+    ]
+    values = {c: out[c].to_numpy(dtype=np.float64, copy=True) for c in columns}
+    quiet = np.zeros(len(out), dtype=bool)
+    for i in np.flatnonzero(out["core_quiet"].to_numpy()):
+        start = i - study.lookback + 1
+        top, bottom = high[start : i + 1].max(), low[start : i + 1].min()
+        limit = study.extend * (top - bottom)
+        while start > 0 and i - start + 1 < study.max_bars:
+            higher, lower = max(top, high[start - 1]), min(bottom, low[start - 1])
+            if higher - lower > limit:
+                break
+            start, top, bottom = start - 1, higher, lower
+        length, height = i - start + 1, top - bottom
+        before = start - 1
+        if length < study.min_bars or before < study.trend_bars or height <= 0:
+            continue
+        scale = scales[before]
+        if not scale > 0 or abs(close[i] - close[before]) > study.max_drift * height:
+            continue
+        quiet[i] = True
+        values["scale"][i] = scale
+        # A random walk's range grows with the square root of its length.
+        values["ratio"][i] = height / scale / np.sqrt(length)
+        values["duration"][i] = length
+        values["position"][i] = (close[i] - bottom) / height
+        values["trend"][i] = (close[before] - close[before - study.trend_bars]) / scale
+        if i + 1 < len(out):
+            above, below = close[i + 1] - top, bottom - close[i + 1]
+            values["breakout"][i + 1] = float(above > 0) - float(below > 0)
+            values["distance"][i + 1] = max(above, below) / values["scale"][i + 1]
+    for column, series in values.items():
+        out[column] = series
+    out["quiet"] = quiet
+
+
 def spaced(mask: NDArray[np.bool_], gap: int) -> NDArray[np.int64]:
     """Positions of *mask*, each at least *gap* bars after the one before."""
     chosen: list[int] = []
@@ -84,7 +153,9 @@ def spaced(mask: NDArray[np.bool_], gap: int) -> NDArray[np.int64]:
     return np.array(chosen, dtype=np.int64)
 
 
-def pooled_effect(samples: Sequence[Sample], months: int, factor: float) -> dict:
+def pooled_effect(
+    samples: Sequence[Sample], months: int, factor: float, tests: int = 16
+) -> dict:
     """Mean of ``factor * sign(first - second)`` over all pairs inside a symbol.
 
     With factor 0.5 this is AUC - 0.5; with factor 1 and 0/1 values the
@@ -109,7 +180,7 @@ def pooled_effect(samples: Sequence[Sample], months: int, factor: float) -> dict
     draws = rng.multinomial(months, np.full(months, 1 / months), BOOTSTRAP_DRAWS)
     weight = ((draws @ pairs) * draws).sum(axis=1)
     drawn = ((draws @ total) * draws).sum(axis=1)[weight > 0] / weight[weight > 0]
-    tail = 0.05 / TESTS / 2
+    tail = 0.05 / tests / 2
     low, high = np.quantile(drawn, [tail, 1 - tail])
     return {
         "effect": float(effect),
@@ -133,9 +204,12 @@ def _symbol_samples(
     data["edge"] = (data["position"] - 0.5).abs()
 
     side = data["breakout"]
-    before = data[["quiet", "known", "tightness", "duration", "contraction"]].shift(1)
+    before = data[
+        ["quiet", "core_quiet", "known", "tightness", "duration", "contraction"]
+    ].shift(1)
     breaks = before.assign(
         quiet=before["quiet"].eq(True),
+        core_quiet=before["core_quiet"].eq(True),
         known=before["known"].eq(True) & side.ne(0),
         trend=data["trend"].shift(1) * side,
         distance=data["distance"],
@@ -151,8 +225,8 @@ def _symbol_samples(
         for period in PERIODS:
             eligible = usable & (table["period"] == period)
             rows = [
-                spaced((eligible & (table["quiet"] == quiet)).to_numpy(), horizon)
-                for quiet in (True, False)
+                spaced((eligible & group).to_numpy(), horizon)
+                for group in (table["quiet"], ~table["core_quiet"])
             ]
             samples[question, period] = table.iloc[np.sort(np.concatenate(rows))]
     return samples
@@ -187,7 +261,7 @@ def analyze_quiet_phases(
             tables = {s: t[sample, period] for s, t in by_symbol.items()}
             groups[question][period] = _group_rates(tables, label)
             for feature in ("quiet", *features):
-                effect = _effect(list(tables.values()), label, feature)
+                effect = _effect(list(tables.values()), label, feature, study.tests)
                 tests.setdefault(f"{question}:{feature}", {})[period] = effect
     for result in tests.values():
         result["passes"] = _passes(result)
@@ -214,7 +288,7 @@ def _group_rates(tables: Mapping[str, pd.DataFrame], label: str) -> dict:
     return rates
 
 
-def _effect(tables: list[pd.DataFrame], label: str, feature: str) -> dict:
+def _effect(tables: list[pd.DataFrame], label: str, feature: str, tests: int) -> dict:
     """*quiet* compares label rates of the groups; a feature is ranked inside quiet."""
     if feature == "quiet":
         columns, factor = ("quiet", label), 1.0
@@ -232,7 +306,7 @@ def _effect(tables: list[pd.DataFrame], label: str, feature: str) -> dict:
         )
         for t, m in zip(tables, months)
     ]
-    return pooled_effect(samples, int(last - first) + 1, factor)
+    return pooled_effect(samples, int(last - first) + 1, factor, tests)
 
 
 def _passes(result: Mapping[str, dict]) -> bool:
