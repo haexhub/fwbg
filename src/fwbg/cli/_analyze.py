@@ -20,19 +20,24 @@ from fwbg.exploration.phase_filter import (
     analyze_phase_filter,
     format_phase_filter,
 )
-from fwbg.exploration.quiet import QuietStudy, analyze_quiet_phases, format_quiet_phases
+from fwbg.exploration.quiet import (
+    QuietStudy,
+    analyze_quiet_phases,
+    format_comparisons,
+    format_quiet_phases,
+)
 from fwbg.exploration.swing_range import (
     SwingRangeStudy,
     analyze_swing_ranges,
-    format_swing_ranges,
 )
+from fwbg.exploration.triangle import TriangleStudy, analyze_triangles
 from fwbg.data import config as data_config
 from fwbg.data.loader import load_data_aligned
 from fwbg.data.resample import resample_ohlcv
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
 
-PhaseStudy = QuietStudy | SwingRangeStudy | PhaseFilterStudy
+PhaseStudy = QuietStudy | SwingRangeStudy | PhaseFilterStudy | TriangleStudy
 
 
 def run_analyze(argv):
@@ -128,6 +133,11 @@ Examples:
         help="Train a walk-forward filter for phases before large moves instead",
     )
     quiet.add_argument(
+        "--triangle",
+        action="store_true",
+        help="Study breaks of converging triangles instead of quiet phases",
+    )
+    quiet.add_argument(
         "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
     )
     group = parser.add_argument_group("research register")
@@ -170,17 +180,19 @@ Examples:
                 tests=args.quiet_tests,
                 extend=args.quiet_extend,
             )
-            other = args.swing_range or args.phase_filter
-            if other and args.quiet_extend is not None:
+            others = [args.swing_range, args.phase_filter, args.triangle]
+            if any(others) and args.quiet_extend is not None:
                 raise ValueError("--quiet-extend applies to quiet phases only")
-            if args.swing_range and args.phase_filter:
+            if sum(others) > 1:
                 raise ValueError(
-                    "--swing-range and --phase-filter are separate studies"
+                    "--swing-range, --phase-filter and --triangle are separate studies"
                 )
             if args.phase_filter:
                 quiet_study = PhaseFilterStudy(args.quiet_split, tests=args.quiet_tests)
             if args.swing_range:
                 quiet_study = SwingRangeStudy(args.quiet_split, tests=args.quiet_tests)
+            if args.triangle:
+                quiet_study = TriangleStudy(args.quiet_split, tests=args.quiet_tests)
             if args.resample:
                 args.resample = Timeframe.from_str(args.resample).canonical
         except ValueError as exc:
@@ -189,6 +201,7 @@ Examples:
         args.resample
         or args.swing_range
         or args.phase_filter
+        or args.triangle
         or args.quiet_extend is not None
     ):
         parser.error("the options of the quiet-phase study require --quiet-split")
@@ -331,6 +344,8 @@ def _write_reports(
 def _study_name(study: PhaseStudy) -> str:
     if isinstance(study, PhaseFilterStudy):
         return "phase_filter"
+    if isinstance(study, TriangleStudy):
+        return "triangle"
     return "swing_range" if isinstance(study, SwingRangeStudy) else "quiet_phase"
 
 
@@ -353,7 +368,10 @@ def _write_quiet_report(
         markets[_file_symbol(path)] = prices
     if isinstance(study, SwingRangeStudy):
         result = analyze_swing_ranges(markets, study, args.max_bars)
-        text = format_swing_ranges(result)
+        text = format_comparisons(result)
+    elif isinstance(study, TriangleStudy):
+        result = analyze_triangles(markets, study, args.max_bars)
+        text = format_comparisons(result)
     elif isinstance(study, PhaseFilterStudy):
         result = analyze_phase_filter(markets, study, args.max_bars)
         text = format_phase_filter(result)

@@ -365,3 +365,36 @@ def format_quiet_phases(result: dict) -> str:
             ),
         ]
     )
+
+
+def format_comparisons(result: dict) -> str:
+    """Table of a study whose tests each compare two groups."""
+    rows = []
+    for name, test in result["tests"].items():
+        for period in PERIODS:
+            first, second = (
+                result["groups"][name][period][k] for k in ("first", "second")
+            )
+            effect = test[period]
+            rows.append(
+                [
+                    name,
+                    period,
+                    f"{first['count']}/{second['count']}",
+                    first["rate"],
+                    second["rate"],
+                    effect["effect"],
+                    effect["low"],
+                    effect["high"],
+                    f"{effect['same_sign']}/{effect['markets']}",
+                    "yes" if test["passes"] else "",
+                ]
+            )
+    headers = ["Test", "Period", "N", "Rate 1", "Rate 2", "Effect", "Low", "High"]
+    table = tabulate(
+        rows,
+        headers=[*headers, "Markets", "Pass"],
+        floatfmt=".3f",
+        missingval="-",
+    )
+    return f"{result['notice']}\n\n{table}"

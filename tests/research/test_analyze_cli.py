@@ -217,7 +217,12 @@ def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision)
 
 
 @pytest.mark.parametrize(
-    "extra,name", [([], "quiet_phase"), (["--swing-range"], "swing_range")]
+    "extra,name",
+    [
+        ([], "quiet_phase"),
+        (["--swing-range"], "swing_range"),
+        (["--triangle"], "triangle"),
+    ],
 )
 def test_phase_study_is_one_trial_over_all_assets_before_the_cutoff(
     tmp_path, gated, extra, name
