@@ -47,6 +47,20 @@ def test_a_close_that_stays_inside_is_no_break():
     assert not (events["bar"] > 52).any()
 
 
+def test_a_strong_move_is_not_the_first_side():
+    # The drawn triangle after a fall from 160: it still starts at bar 30.
+    prices = bars([(0, 160), (20, 160), (26, 100), *TURNS[1:]], [109, 109, 115])
+    assert triangle_breaks(prices, STUDY)["start"].iloc[-1] == 30
+    # Without the later highs only the fall itself could be the upper side.
+    # The best later high, 134, takes back 57 % of it.
+    weak = [(0, 160), (20, 160), (26, 100), (32, 134), (38, 104), (44, 126), (48, 108)]
+    prices = bars(weak, [110, 110, 135])
+    loose = TriangleStudy(split="2024-06-01", min_return=0, min_bars=27)
+    strict = TriangleStudy(split="2024-06-01", min_bars=27)
+    assert (triangle_breaks(prices, loose)["start"] == 20).any()
+    assert not (triangle_breaks(prices, strict)["start"] == 20).any()
+
+
 def walk(seed, n=12000):
     rng = np.random.default_rng(seed)
     close = 5000 + np.cumsum(rng.standard_normal(n))

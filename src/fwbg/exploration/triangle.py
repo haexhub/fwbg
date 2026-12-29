@@ -39,6 +39,9 @@ class TriangleStudy:
     flat: float = 0.05
     # Both sides are first touched in this first part of the triangle.
     early_share: float = 0.25
+    # Bodies return over at least this share of the first swing, so that a strong
+    # move before the triangle does not count as its first side.
+    min_return: float = 2 / 3
     # Separate touches of each side: this close to it, this many bars apart and
     # with a body beyond the middle in between.
     touches: int = 2
@@ -111,6 +114,7 @@ def _find_triangles(
     max_gap: float,
     flat: float,
     early_share: float,
+    min_return: float,
     touches: int,
     touch_share: float,
     touch_bars: int,
@@ -128,6 +132,13 @@ def _find_triangles(
             c, d = _tangent(mirrored, start, i)
             # A triangle begins where one side is touched, soon also the other.
             if min(a, c) != start or max(a, c) - start > early_share * bars:
+                continue
+            swing = top[a] - bottom[c]
+            if a < c:
+                back = top[c : i + 1].max() - bottom[c]
+            else:
+                back = top[a] - bottom[a : i + 1].min()
+            if back < min_return * swing:
                 continue
             down = (top[b] - top[a]) / (b - a)
             up = (bottom[d] - bottom[c]) / (d - c)
@@ -198,6 +209,7 @@ def triangle_breaks(prices: pd.DataFrame, study: TriangleStudy) -> pd.DataFrame:
         study.max_gap,
         study.flat,
         study.early_share,
+        study.min_return,
         study.touches,
         study.touch_share,
         study.touch_bars,
