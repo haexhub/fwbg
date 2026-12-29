@@ -1,8 +1,8 @@
-"""Research-register gate for the portfolio commands (``run``, ``search``, ``swing-study``).
+"""Research-register gate for the portfolio commands (``run``, ``search``, ``swing-study``, ``select``).
 
 Like ``fwbg analyze``, each command is put on record before it reads price data
-and sees only data before the card's holdout cutoff. ``run`` and ``search`` read
-an open-ended price history, so their window is clamped to the cutoff;
+and sees only data before the card's holdout cutoff. ``run``, ``search`` and
+``select`` read an open-ended price history, so their window is clamped to the cutoff;
 ``swing-study`` states its window in the protocol, so a protocol that reaches
 past the cutoff is refused (clamping it would change the frozen design).
 """
@@ -90,6 +90,19 @@ def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
             "prices_sha256": digest,
         }
         return described, _symbols(config)
+    if args.command == "select":
+        config = _read_json(args.config)
+        described = {
+            "analysis": "portfolio_select",
+            "timeframe": "DAY",
+            "config": _without_name(config),
+            **{
+                f"{name}_sha256": _file_digest(args.config.parent / config[name])
+                for name in ("prices", "signals", "exits", "benchmark")
+            },
+        }
+        # The universe holds thousands of names; the price digest pins them.
+        return described, [str(config["name"])]
     if args.command == "search":
         protocol = _read_json(args.protocol)
         base_path = args.protocol.parent / protocol["base_config"]
