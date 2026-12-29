@@ -193,3 +193,73 @@ def test_swing_study_ending_before_the_cutoff_is_recorded_and_runs(
     assert len(called) == 1
     [trial] = read_trials(gated / LEDGER_FILENAME)
     assert trial.window["end"] == "2025-04-30"
+
+
+def write_select_inputs(tmp_path):
+    """The run inputs in long format: two names, one signal each, prices past the cutoff."""
+    dates = pd.bdate_range("2024-01-01", "2025-12-31")
+    rows = [
+        (date.date(), symbol, 100.0 + (i if symbol == "NA" else 0), 100.0, 1e9)
+        for i, date in enumerate(dates)
+        for symbol in ("NA", "B")
+    ]
+    columns = ["date", "symbol", "close_total_return", "close_raw", "dollar_volume"]
+    pd.DataFrame(rows, columns=columns).to_csv(tmp_path / "prices.csv", index=False)
+    (tmp_path / "signals.csv").write_text(
+        "known_date,symbol,score\n2024-02-05,NA,2\n2024-02-05,B,1\n2025-11-03,B,9\n"
+    )
+    (tmp_path / "exits.csv").write_text("symbol,last_date,final_return\n")
+    pd.DataFrame({"date": dates.date, "close_total_return": 100.0}).to_csv(
+        tmp_path / "benchmark.csv", index=False
+    )
+    config = {
+        "schema_version": 1,
+        "name": "selection gate test",
+        "base_currency": "USD",
+        "prices": "prices.csv",
+        "signals": "signals.csv",
+        "exits": "exits.csv",
+        "benchmark": "benchmark.csv",
+        "rebalance": "monthly",
+        "top_n": 1,
+        "min_raw_price": 1,
+        "min_dollar_volume": 0,
+        "one_way_cost_bps": 5,
+        "min_fee": 1,
+        "max_volume_share": 0.01,
+        "initial_capital": 10000,
+        "missing_exit_return": -0.5,
+        "random_draws": 3,
+        "seed": 1,
+        "max_signal_age_days": 3650,
+        "max_gap_sessions": 5,
+    }
+    path = tmp_path / "selection.json"
+    path.write_text(json.dumps(config))
+    return path
+
+
+def select(path, output, *extra):
+    cli.main(["select", "--config", str(path), "--output", str(output), *extra])
+
+
+def test_select_is_refused_without_a_research_id(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        select(path, tmp_path / "out", "--note", "x")
+    assert exc.value.code == 2 and not (tmp_path / "out").exists()
+
+
+def test_select_reads_only_data_before_the_cutoff_and_is_recorded(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    equity = pd.read_csv(tmp_path / "out" / "equity.csv", index_col=0, parse_dates=True)
+    assert equity.index.max() < pd.Timestamp(CUTOFF)
+    trades = pd.read_csv(tmp_path / "out" / "trades.csv", keep_default_na=False)
+    assert list(trades["symbol"]) == ["NA"]
+    report = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert report["data_end_exclusive"] == CUTOFF and report["random"]["draws"] == 3
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.kind is TrialKind.ITERATION and trial.metrics == {}
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "two", "--research-id", "S-0007", "--note", "again")
