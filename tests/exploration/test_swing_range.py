@@ -7,6 +7,7 @@ import pytest
 from fwbg.exploration.quiet import spaced
 from fwbg.exploration.swing_range import (
     FAILED,
+    _changes,
     SwingRangeStudy,
     analyze_swing_ranges,
     range_frame,
@@ -99,3 +100,8 @@ def test_only_a_planted_reversal_is_found(planted):
         markets[f"S{seed}"] = prices
     result = analyze_swing_ranges(markets, study, 24)
     assert result["tests"][FAILED]["passes"] is planted
+
+
+def test_changes_ignore_bars_between_the_zones():
+    zones = np.array([[0, 1, 0, -1, -1, 0, 1], [0, 0, 1, 0, 0, 1, 0], [0] * 7])
+    assert _changes(zones).tolist() == [2, 0, 0]

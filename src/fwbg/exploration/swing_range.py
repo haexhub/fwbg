@@ -59,7 +59,7 @@ def range_frame(
         edge = study.zone * height[n - 1 :, None]
         zones = (windows > top[n - 1 :, None] - edge).astype(int)
         zones -= windows < bottom[n - 1 :, None] + edge
-        swings[n - 1 :] = [_changes(row) for row in zones]
+        swings[n - 1 :] = _changes(zones)
     drift = np.abs(prices["C"].diff(n).to_numpy())
     out["swings"] = swings
     out["range"] = (swings >= study.min_swings) & (drift <= study.max_drift * height)
@@ -83,9 +83,16 @@ def range_frame(
     return out
 
 
-def _changes(zones: np.ndarray) -> int:
-    visited = zones[zones != 0]
-    return int(np.count_nonzero(np.diff(visited)))
+def _changes(zones: np.ndarray) -> np.ndarray:
+    """Per row, how often the visited outer zone (1 or -1) changes; 0 is between."""
+    columns = np.arange(zones.shape[1])
+    # Carry the last visited zone over the bars between the zones.
+    last = np.maximum.accumulate(np.where(zones != 0, columns, 0), axis=1)
+    carried = np.take_along_axis(zones, last, axis=1)
+    changes: np.ndarray = np.count_nonzero(
+        carried[:, 1:] * carried[:, :-1] == -1, axis=1
+    )
+    return changes
 
 
 RANGE, BREAK, FAILED = (

@@ -15,6 +15,11 @@ from fwbg.exploration.exit_analyzer import (
     format_terminal_output,
     write_json,
 )
+from fwbg.exploration.phase_filter import (
+    PhaseFilterStudy,
+    analyze_phase_filter,
+    format_phase_filter,
+)
 from fwbg.exploration.quiet import QuietStudy, analyze_quiet_phases, format_quiet_phases
 from fwbg.exploration.swing_range import (
     SwingRangeStudy,
@@ -26,6 +31,8 @@ from fwbg.data.loader import load_data_aligned
 from fwbg.data.resample import resample_ohlcv
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
+
+PhaseStudy = QuietStudy | SwingRangeStudy | PhaseFilterStudy
 
 
 def run_analyze(argv):
@@ -116,6 +123,11 @@ Examples:
         help="Study wide ranges with completed and failed breaks instead of quiet phases",
     )
     quiet.add_argument(
+        "--phase-filter",
+        action="store_true",
+        help="Train a walk-forward filter for phases before large moves instead",
+    )
+    quiet.add_argument(
         "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
     )
     group = parser.add_argument_group("research register")
@@ -145,7 +157,7 @@ Examples:
     ):
         parser.error("event options require --event-lookback")
 
-    quiet_study: QuietStudy | SwingRangeStudy | None = None
+    quiet_study: PhaseStudy | None = None
     if args.quiet_split is not None:
         if study is not None:
             parser.error("--quiet-split and --event-lookback are separate studies")
@@ -158,18 +170,28 @@ Examples:
                 tests=args.quiet_tests,
                 extend=args.quiet_extend,
             )
+            other = args.swing_range or args.phase_filter
+            if other and args.quiet_extend is not None:
+                raise ValueError("--quiet-extend applies to quiet phases only")
+            if args.swing_range and args.phase_filter:
+                raise ValueError(
+                    "--swing-range and --phase-filter are separate studies"
+                )
+            if args.phase_filter:
+                quiet_study = PhaseFilterStudy(args.quiet_split, tests=args.quiet_tests)
             if args.swing_range:
-                if args.quiet_extend is not None:
-                    raise ValueError("--quiet-extend does not apply to --swing-range")
                 quiet_study = SwingRangeStudy(args.quiet_split, tests=args.quiet_tests)
             if args.resample:
                 args.resample = Timeframe.from_str(args.resample).canonical
         except ValueError as exc:
             parser.error(str(exc))
-    elif args.resample or args.swing_range or args.quiet_extend is not None:
-        parser.error(
-            "--resample, --swing-range and --quiet-extend require --quiet-split"
-        )
+    elif (
+        args.resample
+        or args.swing_range
+        or args.phase_filter
+        or args.quiet_extend is not None
+    ):
+        parser.error("the options of the quiet-phase study require --quiet-split")
     elif len(args.asset) > 1:
         parser.error("several assets require --quiet-split")
 
@@ -306,14 +328,16 @@ def _write_reports(
         print(f"\n  -> {out_path}")
 
 
-def _study_name(study: QuietStudy | SwingRangeStudy) -> str:
+def _study_name(study: PhaseStudy) -> str:
+    if isinstance(study, PhaseFilterStudy):
+        return "phase_filter"
     return "swing_range" if isinstance(study, SwingRangeStudy) else "quiet_phase"
 
 
 def _write_quiet_report(
     files: list[str],
     output: Path,
-    study: QuietStudy | SwingRangeStudy,
+    study: PhaseStudy,
     args: argparse.Namespace,
     window: dict[str, str | None],
 ) -> None:
@@ -330,6 +354,9 @@ def _write_quiet_report(
     if isinstance(study, SwingRangeStudy):
         result = analyze_swing_ranges(markets, study, args.max_bars)
         text = format_swing_ranges(result)
+    elif isinstance(study, PhaseFilterStudy):
+        result = analyze_phase_filter(markets, study, args.max_bars)
+        text = format_phase_filter(result)
     else:
         result = analyze_quiet_phases(markets, study, args.max_bars)
         text = format_quiet_phases(result)

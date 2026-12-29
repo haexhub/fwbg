@@ -1,0 +1,64 @@
+"""Phase filter: causal features, honest walk-forward, planted and absent signals."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fwbg.exploration import phase_filter
+from fwbg.exploration.phase_filter import (
+    PhaseFilterStudy,
+    analyze_phase_filter,
+    market_frame,
+    walk_forward,
+)
+
+STUDY = PhaseFilterStudy(split="2015-01-01", windows=(36,), tests=2)
+
+
+def market(seed, planted=False, n=12000):
+    rng = np.random.default_rng(seed)
+    index = pd.date_range("2010-01-01", periods=n, freq="4h")
+    size = np.where(planted & (index.day <= 4), 4.0, 1.0)
+    close = 20000 + np.cumsum(rng.standard_normal(n) * size)
+    frame = pd.DataFrame({"O": np.r_[20000, close[:-1]], "C": close}, index=index)
+    frame["H"] = frame.max(axis=1) + rng.random(n)
+    frame["L"] = frame[["O", "C"]].min(axis=1) - rng.random(n)
+    return frame[list("OHLC")]
+
+
+def test_later_bars_never_change_the_features():
+    prices = market(1, n=1500)
+    changed = prices.copy()
+    changed.iloc[1000:] *= 2
+    before, after = (
+        market_frame(p, PhaseFilterStudy(split="2015-01-01"), 24)
+        .drop(columns=["excursion", "end"])
+        .iloc[:1000]
+        for p in (prices, changed)
+    )
+    pd.testing.assert_frame_equal(before, after)
+    assert before["phase_length"].gt(0).any()
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_only_a_planted_calendar_effect_is_found(planted):
+    markets = {f"S{i}": market(i, planted) for i in range(4)}
+    result = analyze_phase_filter(markets, STUDY, 12)
+    tests = result["tests"]
+    assert tests["filter finds phases before large moves"] is planted
+    assert tests["phase adds to volatility"] is planted
+    if planted:
+        shuffled = result["hit_rate_with_group_shuffled"]
+        assert min(shuffled, key=shuffled.get) == "calendar"
+
+
+def test_a_year_is_judged_without_its_own_outcomes(monkeypatch):
+    rows = phase_filter._all_rows({"A": market(1), "B": market(2)}, STUDY, 12)
+    calls, _ = walk_forward(rows, STUDY)
+    altered = rows.copy()
+    altered.loc[altered["time"].dt.year == 2014, "excursion"] *= 100
+    again, _ = walk_forward(altered, STUDY)
+    first = calls["time"].dt.year == 2014
+    assert first.any()
+    pd.testing.assert_series_equal(calls["full"][first], again["full"][first])
+    assert not calls["hit"][first].equals(again["hit"][first])
