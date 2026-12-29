@@ -1,21 +1,22 @@
-"""Triangles: a drawn one, near misses, causality and a planted follow-through."""
+"""Triangles: a drawn one, the confirmation rules, causality and planted trades."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from fwbg.exploration.quiet import spaced
+from fwbg.exploration import triangle
 from fwbg.exploration.triangle import (
-    CARRY,
-    FOLLOW,
+    DIRECTION,
     TriangleStudy,
     analyze_triangles,
-    triangle_frame,
+    triangle_breaks,
+    triangle_trades,
 )
 
 STUDY = TriangleStudy(split="2024-06-01")
-# Turning points of a triangle: bar, price. Sides fall from 120 and rise from 100.
-TURNS = [(0, 90), (20, 120), (25, 100), (36, 116), (42, 104), (47, 111), (50, 109)]
+# Turning points: bar, price. The upper side runs 120, 116, 112, the lower one
+# 100, 104, 107, so the triangle that starts at bar 30 is 20 high.
+TURNS = [(0, 110), (30, 120), (34, 100), (40, 116), (46, 104), (50, 112), (52, 107)]
 
 
 def bars(turns, extra=()):
@@ -25,41 +26,25 @@ def bars(turns, extra=()):
     return pd.DataFrame({"O": close, "H": close, "L": close, "C": close}, index=index)
 
 
-@pytest.mark.parametrize("close,side", [(116, 1), (103, -1), (110, 0)])
-def test_break_of_a_drawn_triangle(close, side):
-    out = triangle_frame(bars(TURNS, [close]), STUDY, 1)
-    before = out.iloc[-2]
-    assert before["length"] == 31  # from the high at bar 20 to bar 50
-    # The upper side runs through 120 and 116, the lower one through 100 and 104.
-    assert before["upper"] == pytest.approx(120 - 4 / 16 * 31)
-    assert before["lower"] == pytest.approx(100 + 4 / 17 * 26)
-    assert out["triangle_break"].iloc[-1] == side
-    assert out["trend"].iloc[-1] == 0  # no bars as long as the triangle before it
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_break_of_a_drawn_triangle(mirrored):
+    prices = bars(TURNS, [109, 109, 115])
+    if mirrored:
+        prices = 220 - prices
+    events = triangle_breaks(prices, STUDY)
+    event = events.iloc[-1]
+    assert event["bar"] == 55 and event["side"] == (-1 if mirrored else 1)
+    assert event["start"] == 30
+    assert event["confirmed"] <= 52
+    # Height at the first bar: 120 against the lower side extended back.
+    assert event["target_distance"] == pytest.approx(20 + 4 * 7 / 18, abs=1.5)
+    # The last seven bars before the break turn at 107.
+    assert event["stop"] == pytest.approx(220 - 107 if mirrored else 107)
 
 
-def test_a_mirrored_triangle_breaks_the_other_way():
-    prices = 220 - bars(TURNS, [116])
-    assert triangle_frame(prices, STUDY, 1)["triangle_break"].iloc[-1] == -1
-
-
-@pytest.mark.parametrize(
-    "turns",
-    [
-        [*TURNS[:3], (36, 121), *TURNS[4:]],  # a new high
-        [*TURNS[:4], (42, 99), *TURNS[5:]],  # a new low
-        [
-            (0, 90),
-            (20, 120),
-            (25, 100),
-            (35, 119.5),
-            (42, 100.5),
-            (50, 110),
-        ],  # parallel
-    ],
-)
-def test_shapes_that_are_no_triangle_from_the_first_high(turns):
-    out = triangle_frame(bars(turns), STUDY, 1)
-    assert out["length"].iloc[-1] != 31
+def test_a_close_that_stays_inside_is_no_break():
+    events = triangle_breaks(bars(TURNS, [109, 109, 109]), STUDY)
+    assert not (events["bar"] > 52).any()
 
 
 def walk(seed, n=12000):
@@ -74,32 +59,53 @@ def walk(seed, n=12000):
     return frame
 
 
-def test_later_bars_never_change_the_inputs():
-    prices = walk(1, 1500)
+def test_every_break_follows_two_closes_inside_the_fixed_triangle():
+    events = triangle_breaks(walk(3), STUDY)
+    assert len(events) > 20
+    assert (events["bar"] - events["confirmed"] > STUDY.inside_bars).all()
+
+
+def test_later_bars_never_change_a_break():
+    prices = walk(1, 3000)
     changed = prices.copy()
-    changed.iloc[1000:] *= 2
-    outcomes = ["move", "excursion", "end", "period"]
-    before, after = (
-        triangle_frame(p, STUDY, 24).drop(columns=outcomes)[:1000]
-        for p in (prices, changed)
-    )
+    changed.iloc[2000:] *= 2
+    before, after = (triangle_breaks(p, STUDY) for p in (prices, changed))
+    before, after = (e[e["bar"] < 2000] for e in (before, after))
+    assert len(before) > 3
     pd.testing.assert_frame_equal(before, after)
-    assert before["triangle_break"].ne(0).any()
+
+
+@pytest.mark.parametrize("after,first", [(140, "target"), (90, "stop")])
+def test_first_touch_of_target_or_stop(after, first):
+    # A flat start gives the study its volatility scale.
+    turns = [(0, 110)] + [(at + 200, price) for at, price in TURNS]
+    prices = bars(turns, [109, 109, 115, 115] + [after] * 80)
+    trade = triangle_trades(prices, STUDY, 40).iloc[-1]
+    assert trade[f"break_{first}"]
+    assert trade["break_target"] != trade["break_stop"]
+    assert trade["reverse_target"] == (first == "stop")
+
+
+def test_no_break_is_taken_while_a_trade_is_open(monkeypatch):
+    prices, study = walk(2), TriangleStudy(split="2013-01-01")
+    unresolved = (0.0, -1, 0.0, -1)
+    monkeypatch.setattr(triangle, "_simulate_trade_numba", lambda *_: unresolved)
+    trades = triangle_trades(prices, study, 200)
+    assert len(trades) > 5
+    assert (np.diff(prices.index.get_indexer(trades.index)) >= 200).all()
 
 
 @pytest.mark.parametrize("planted", [False, True])
 def test_only_a_planted_follow_through_is_found(planted):
-    study = TriangleStudy(split="2013-01-01", tests=4)
+    study = TriangleStudy(split="2013-01-01", tests=2)
     markets = {}
-    for seed in range(6):
+    for seed in range(8):
         prices = walk(seed)
         if planted:
-            side = triangle_frame(prices, study, 24)["triangle_break"].to_numpy()
             push = np.zeros(len(prices))
-            for i in spaced(side != 0, 72):
-                push[i + 1 : i + 25] += side[i] * 0.4
+            for event in triangle_breaks(prices, study).itertuples():
+                push[event.bar + 1 : event.bar + 31] = event.side * 0.6
             prices = prices.add(np.cumsum(push), axis=0)
         markets[f"S{seed}"] = prices
-    tests = analyze_triangles(markets, study, 24)["tests"]
-    assert tests[FOLLOW]["passes"] is planted
-    assert tests[CARRY]["passes"] is planted
+    result = analyze_triangles(markets, study, 72)
+    assert result["tests"][DIRECTION]["passes"] is planted

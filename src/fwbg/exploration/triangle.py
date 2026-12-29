@@ -1,9 +1,11 @@
-"""Converging triangles: lower highs, higher lows, then a close through a side.
+"""Converging triangles: two confirmed sides, closes inside, then a break.
 
-The upper side runs from the highest high along the later highs, the lower side
-from the lowest low along the later lows, both fixed at the bar before the
-break. Descriptive only, like the quiet phases, whose sampling and pooled
-effect are reused.
+Each side is the tangent along the candle bodies that rests on one body in the
+first and one in the second half of the triangle. Once both sides are confirmed
+they stay fixed, and only a later close through one of them is a break. What
+comes first after a break, target or stop, is decided by the standard trade
+kernel without costs. Descriptive only, like the quiet phases, whose pooled
+effect is reused.
 """
 
 from collections.abc import Mapping
@@ -15,14 +17,13 @@ from numba import njit
 from numpy.typing import NDArray
 
 from fwbg.exploration.quiet import (
-    LARGE_QUANTILE,
     PERIODS,
     QuietStudy,
     compare_groups,
     passes,
     phase_frame,
-    spaced,
 )
+from fwbg.simulation.numba_core import _simulate_trade_numba
 
 FloatArray = NDArray[np.float64]
 
@@ -30,16 +31,25 @@ FloatArray = NDArray[np.float64]
 @dataclass(frozen=True)
 class TriangleStudy:
     split: str
-    min_bars: int = 20
-    max_bars: int = 120
-    # Both turning points lie in this first part of the triangle.
-    pivot_share: float = 0.2
-    # The sides have closed in to at most this share of the first height.
-    max_gap: float = 0.5
-    # Highs and lows this close to the turning point do not set the side's slope.
-    skip_bars: int = 3
-    # Each side is touched a second time after at least this share of the length.
-    touch_share: float = 0.5
+    min_bars: int = 15
+    max_bars: int = 80
+    # Shares of the first height: gap left at the end, and slope of a flat side
+    # against the triangle over its whole length.
+    max_gap: float = 0.4
+    flat: float = 0.05
+    # Both sides are first touched in this first part of the triangle.
+    early_share: float = 0.25
+    # Separate touches of each side: this close to it, this many bars apart and
+    # with a body beyond the middle in between.
+    touches: int = 2
+    touch_share: float = 0.1
+    touch_bars: int = 3
+    # Closes inside the fixed sides before a break counts.
+    inside_bars: int = 2
+    # A break closes at least this share of the first height beyond the side.
+    break_share: float = 0.05
+    # Fixed sides expire after this share of the triangle's length.
+    life_share: float = 1 / 3
     tests: int = 1
 
     def __post_init__(self) -> None:
@@ -49,129 +59,251 @@ class TriangleStudy:
 
 
 @njit(cache=False)
-def _side(values: FloatArray, pivot: int, last: int, skip: int) -> tuple[float, int]:
-    """Slope of the lowest line from the pivot that no later value exceeds, and
-    the bar where it touches."""
-    slope, touch = -np.inf, pivot
-    for k in range(pivot + skip, last + 1):
-        candidate = (values[k] - values[pivot]) / (k - pivot)
-        if candidate > slope:
-            slope, touch = candidate, k
-    return slope, touch
+def _tangent(values: FloatArray, start: int, end: int) -> tuple[int, int]:
+    """The two bars, one per half, whose line no value in [start, end] exceeds."""
+    middle = (start + end) // 2
+    left, right = start, middle + 1
+    for k in range(start, middle + 1):
+        if values[k] > values[left]:
+            left = k
+    while True:
+        new_right = middle + 1
+        for k in range(middle + 1, end + 1):
+            if (values[k] - values[left]) * (new_right - left) > (
+                values[new_right] - values[left]
+            ) * (k - left):
+                new_right = k
+        new_left = start
+        for k in range(start, middle + 1):
+            if (values[new_right] - values[k]) * (new_right - new_left) < (
+                values[new_right] - values[new_left]
+            ) * (new_right - k):
+                new_left = k
+        if new_left == left and new_right == right:
+            return left, right
+        left, right = new_left, new_right
 
 
 @njit(cache=False)
-def find_triangles(
+def _touches(
+    distance: FloatArray, beyond_middle: NDArray[np.bool_], limit: float, apart: int
+) -> int:
+    count, last, free = 0, -apart, True
+    for k in range(len(distance)):
+        if distance[k] <= limit:
+            if free and k - last >= apart:
+                count += 1
+                free = False
+            last = k
+        if beyond_middle[k]:
+            free = True
+    return count
+
+
+@njit(cache=False)
+def _find_triangles(
+    top: FloatArray,
+    bottom: FloatArray,
     high: FloatArray,
     low: FloatArray,
-    close: FloatArray,
     min_bars: int,
     max_bars: int,
-    pivot_share: float,
     max_gap: float,
-    skip: int,
+    flat: float,
+    early_share: float,
+    touches: int,
     touch_share: float,
-) -> tuple[NDArray[np.int64], FloatArray, FloatArray]:
-    """Per bar the length of the longest triangle ending there (0: none), and
-    both sides extended to the next bar."""
-    n = len(close)
+    touch_bars: int,
+) -> tuple[NDArray[np.int64], FloatArray]:
+    """Per bar the longest triangle ending there: its length (0: none) and
+    height, then value at that bar and slope of the upper and the lower side."""
+    n = len(top)
     length = np.zeros(n, dtype=np.int64)
-    upper, lower = np.full(n, np.nan), np.full(n, np.nan)
+    shape = np.full((n, 5), np.nan)
+    mirrored = -bottom
     for i in range(min_bars - 1, n):
-        # Walk back once and remember where the extremes of [start, i] are.
-        top, bottom = i, i
-        for start in range(i - 1, max(-1, i - max_bars), -1):
-            new_top, new_bottom = high[start] >= high[top], low[start] <= low[bottom]
-            if new_top:
-                top = start
-            if new_bottom:
-                bottom = start
-            bars = i - start + 1
-            # A triangle begins at a turning point.
-            if not (new_top or new_bottom) or new_top and new_bottom:
+        for bars in range(min(max_bars, i + 1), min_bars - 1, -1):
+            start = i - bars + 1
+            a, b = _tangent(top, start, i)
+            c, d = _tangent(mirrored, start, i)
+            # A triangle begins where one side is touched, soon also the other.
+            if min(a, c) != start or max(a, c) - start > early_share * bars:
                 continue
-            if bars < min_bars or max(top, bottom) - start > pivot_share * bars:
+            down = (top[b] - top[a]) / (b - a)
+            up = (bottom[d] - bottom[c]) / (d - c)
+            upper = top[a] + down * (np.arange(start, i + 2) - a)
+            lower = bottom[c] + up * (np.arange(start, i + 2) - c)
+            height = upper[0] - lower[0]
+            if height <= 0 or not 0 < upper[-1] - lower[-1] <= max_gap * height:
                 continue
-            if i - max(top, bottom) < 2 * skip:
+            if down * bars > flat * height or up * bars < -flat * height:
                 continue
-            down, high_touch = _side(high, top, i, skip)
-            up, low_touch = _side(-low, bottom, i, skip)
-            up = -up
-            if down >= 0 or up <= 0:
+            upper, lower = upper[:-1], lower[:-1]
+            middle, span = (upper + lower) / 2, slice(start, i + 1)
+            limit = touch_share * height
+            if (
+                _touches(upper - high[span], bottom[span] < middle, limit, touch_bars)
+                < touches
+                or _touches(low[span] - lower, top[span] > middle, limit, touch_bars)
+                < touches
+            ):
                 continue
-            if min(high_touch - top, low_touch - bottom) < touch_share * bars:
-                continue
-            first = high[top] - low[bottom]
-            ceiling = high[top] + down * (i + 1 - top)
-            floor = low[bottom] + up * (i + 1 - bottom)
-            if not 0 < ceiling - floor <= max_gap * first:
-                continue
-            inside = True
-            for k in range(max(top, bottom) + 1, i + 1):
-                if close[k] > high[top] + down * (k - top) or close[k] < low[
-                    bottom
-                ] + up * (k - bottom):
-                    inside = False
+            length[i] = bars
+            shape[i] = np.array([height, upper[-1], down, lower[-1], up])
+            break
+    return length, shape
+
+
+@njit(cache=False)
+def _find_breaks(
+    close: FloatArray,
+    length: NDArray[np.int64],
+    shape: FloatArray,
+    inside_bars: int,
+    break_share: float,
+    life_share: float,
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Per bar the side broken there and the bar that confirmed the triangle."""
+    n = len(close)
+    side = np.zeros(n, dtype=np.int64)
+    confirmed = np.full(n, -1, dtype=np.int64)
+    for j in np.flatnonzero(length):
+        height, upper, down, lower, up = shape[j]
+        margin = break_share * height
+        for t in range(j + 1, min(n, j + inside_bars + int(length[j] * life_share))):
+            ceiling, floor = upper + down * (t - j), lower + up * (t - j)
+            if ceiling <= floor:
+                break
+            if t - j <= inside_bars:
+                if not floor <= close[t] <= ceiling:
                     break
-            if inside:
-                length[i], upper[i], lower[i] = bars, ceiling, floor
-    return length, upper, lower
+            elif close[t] > ceiling + margin or close[t] < floor - margin:
+                # The latest confirmed triangle describes the break.
+                side[t] = 1 if close[t] > ceiling else -1
+                confirmed[t] = j
+                break
+    return side, confirmed
 
 
-def triangle_frame(
-    prices: pd.DataFrame, study: TriangleStudy, horizon: int
-) -> pd.DataFrame:
-    """Triangle state and breaks known at each close, plus the outcome after it."""
-    base = phase_frame(prices, QuietStudy(study.split), horizon)
-    out = base[["scale", "move", "excursion", "end", "period"]].copy()
-    high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "HLC")
-    length, upper, lower = find_triangles(
+def triangle_breaks(prices: pd.DataFrame, study: TriangleStudy) -> pd.DataFrame:
+    """One row per break, known at its close: side, stop level and target distance."""
+    open_, high, low, close = (prices[c].to_numpy(dtype=np.float64) for c in "OHLC")
+    length, shape = _find_triangles(
+        np.maximum(open_, close),
+        np.minimum(open_, close),
         high,
         low,
-        close,
         study.min_bars,
         study.max_bars,
-        study.pivot_share,
         study.max_gap,
-        study.skip_bars,
+        study.flat,
+        study.early_share,
+        study.touches,
         study.touch_share,
+        study.touch_bars,
     )
-    out["length"] = length
-    out["upper"], out["lower"] = upper, lower
-    before = out[["length", "upper", "lower"]].shift(1)
-    out["triangle_break"] = (close > before["upper"]).astype(int) - (
-        close < before["lower"]
-    ).astype(int)
-    out["broken_length"] = before["length"].where(out["triangle_break"] != 0, 0)
-    # The trend that led into the triangle, as long as the triangle itself.
-    starts = np.arange(len(out)) - before["length"].fillna(0).to_numpy(dtype=np.int64)
-    origins = starts - before["length"].fillna(0).to_numpy(dtype=np.int64)
-    trend = np.zeros(len(out))
-    known = (before["length"].to_numpy() > 0) & (origins >= 0)
-    trend[known] = np.sign(close[starts[known]] - close[origins[known]])
-    out["trend"] = trend
-    # Any other break of the last 24 bars' range is the comparison.
-    near_triangle = before["length"].fillna(0) > 0
-    out["other_break"] = base["breakout"].where(~near_triangle, 0)
-    return out
+    side, confirmed = _find_breaks(
+        close,
+        length,
+        shape,
+        study.inside_bars,
+        study.break_share,
+        study.life_share,
+    )
+    rows = []
+    for t in np.flatnonzero(side):
+        j = confirmed[t]
+        bars = int(length[j])
+        start = j - bars + 1
+        # The stop lies beyond the last swing against the break.
+        recent = slice(t - max(3, bars // 3), t + 1)
+        rows.append(
+            {
+                "bar": int(t),
+                "side": int(side[t]),
+                "start": int(start),
+                "confirmed": int(j),
+                "stop": low[recent].min() if side[t] > 0 else high[recent].max(),
+                "target_distance": shape[j, 0],
+                "trend": np.sign(close[start] - close[start - bars])
+                if start >= bars
+                else 0.0,
+            }
+        )
+    columns = "bar side start confirmed stop target_distance trend".split()
+    return pd.DataFrame(rows, columns=columns)
 
 
-LARGE, FOLLOW, CARRY, TREND = (
-    "large move: triangle break vs other break",
-    "up after triangle break up vs down",
-    "carries: triangle break vs other break",
-    "carries: triangle break with trend vs against",
+def triangle_trades(
+    prices: pd.DataFrame, study: TriangleStudy, horizon: int
+) -> pd.DataFrame:
+    """What comes first after each break, for the break and for its reverse.
+
+    The reverse enters at the same open with the same distances. A break during
+    an earlier trade is skipped.
+    """
+    arrays = [prices[c].to_numpy(dtype=np.float64) for c in "OCHL"]
+    open_ = arrays[0]
+    period = phase_frame(prices, QuietStudy(study.split), horizon)["period"]
+    rows, free = [], 0
+    for event in triangle_breaks(prices, study).itertuples():
+        i, side = event.bar, event.side
+        if i < free or not period.iloc[i]:
+            continue
+        risk = side * (open_[i + 1] - event.stop)
+        if risk <= 0:
+            continue
+        row = {
+            "period": period.iloc[i],
+            "side": side,
+            "trend": event.trend,
+            "even_rate": risk / (risk + event.target_distance),
+        }
+        for name, direction in (("break", side), ("reverse", -side)):
+            _, exit_bar, _, reason = _simulate_trade_numba(
+                *arrays, i, direction, event.target_distance, risk, 0.0, 0.0, horizon, 0
+            )
+            row[f"{name}_target"] = reason == 0
+            row[f"{name}_stop"] = reason == 1
+            if name == "break":
+                free = exit_bar if reason >= 0 else i + horizon
+        rows.append((prices.index[i], row))
+    columns = "period side trend even_rate break_target break_stop reverse_target reverse_stop"
+    return pd.DataFrame(
+        [row for _, row in rows],
+        index=pd.DatetimeIndex([time for time, _ in rows]),
+        columns=columns.split(),
+    )
+
+
+DIRECTION, TREND = (
+    "target first: with the break vs reverse trade",
+    "target first: break with trend vs against",
 )
-LABELS = {LARGE: "large", FOLLOW: "up", CARRY: "carries", TREND: "carries"}
 
 
-def _groups(data: pd.DataFrame) -> dict[str, tuple[pd.Series, pd.Series]]:
-    side, other = data["triangle_break"], data["other_break"]
+def _compared(trades: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    def group(rows: pd.DataFrame, trade: str, first: bool) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "first": first,
+                "target": rows[f"{trade}_target"].astype(bool),
+                "stop": rows[f"{trade}_stop"].astype(bool),
+                "even_rate": rows["even_rate"].astype(float),
+            }
+        )
+
+    along = trades["side"] * trades["trend"]
     return {
-        LARGE: (side != 0, other != 0),
-        FOLLOW: (side > 0, side < 0),
-        CARRY: (side != 0, other != 0),
-        TREND: (side * data["trend"] > 0, side * data["trend"] < 0),
+        DIRECTION: pd.concat(
+            [group(trades, "break", True), group(trades, "reverse", False)]
+        ),
+        TREND: pd.concat(
+            [
+                group(trades[along > 0], "break", True),
+                group(trades[along < 0], "break", False),
+            ]
+        ),
     }
 
 
@@ -181,27 +313,10 @@ def analyze_triangles(
     """Rates of both groups and the pooled effect of each test, by period."""
     tables: dict[tuple[str, str], list[pd.DataFrame]] = {}
     for prices in markets.values():
-        data = triangle_frame(prices, study, horizon)
-        known = data["scale"].notna() & data["move"].notna()
-        discovery = data["excursion"][known & (data["period"] == PERIODS[0])]
-        side = data["triangle_break"].where(
-            data["triangle_break"] != 0, data["other_break"]
-        )
-        data["large"] = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
-        data["up"] = data["move"] > 0
-        data["gain"] = data["move"] * side
-        data["carries"] = data["gain"] > 0
-        for name, (first, second) in _groups(data).items():
-            for period in PERIODS:
-                eligible = known & (data["period"] == period)
-                rows = [
-                    spaced((eligible & group).to_numpy(), horizon)
-                    for group in (first, second)
-                ]
-                part = data.iloc[np.sort(np.concatenate(rows))]
-                tables.setdefault((name, period), []).append(
-                    part.assign(first=first.loc[part.index])
-                )
+        trades = triangle_trades(prices, study, horizon)
+        for period in PERIODS:
+            for name, table in _compared(trades[trades["period"] == period]).items():
+                tables.setdefault((name, period), []).append(table)
     tests: dict[str, dict] = {}
     groups: dict[str, dict] = {}
     for (name, period), parts in tables.items():
@@ -209,8 +324,10 @@ def analyze_triangles(
         groups.setdefault(name, {})[period] = {
             key: {
                 "count": len(part),
-                "rate": float(part[LABELS[name]].mean()) if len(part) else None,
-                "mean_gain": float(part["gain"].mean()) if len(part) else None,
+                "rate": float(part["target"].mean()) if len(part) else None,
+                "stop_rate": float(part["stop"].mean()) if len(part) else None,
+                # Target rate of a price without direction, given both distances.
+                "even_rate": float(part["even_rate"].mean()) if len(part) else None,
             }
             for key, part in (
                 ("first", rows[rows["first"]]),
@@ -218,13 +335,13 @@ def analyze_triangles(
             )
         }
         tests.setdefault(name, {})[period] = compare_groups(
-            parts, "first", LABELS[name], 1.0, study.tests
+            parts, "first", "target", 1.0, study.tests
         )
     for result in tests.values():
         result["passes"] = passes(result)
     return {
         "analysis": "triangle",
-        "notice": "Descriptive: no fills, costs or P&L. Moves in units of the prior mean true range.",
+        "notice": "Descriptive: first touch of target or stop without costs; no P&L.",
         "study": asdict(study),
         "max_bars_forward": horizon,
         "symbols": sorted(markets),
