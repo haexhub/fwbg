@@ -138,7 +138,10 @@ def _extend_phases(
         if i + 1 < len(out):
             above, below = close[i + 1] - top, bottom - close[i + 1]
             values["breakout"][i + 1] = float(above > 0) - float(below > 0)
-            values["distance"][i + 1] = max(above, below) / values["scale"][i + 1]
+            values["distance"][i + 1] = max(above, below)
+    # Only now is every scale final: the breakout bar can belong to a phase itself.
+    after = np.flatnonzero(quiet[:-1]) + 1
+    values["distance"][after] /= values["scale"][after]
     for column, series in values.items():
         out[column] = series
     out["quiet"] = quiet
