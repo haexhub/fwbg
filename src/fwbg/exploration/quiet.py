@@ -267,7 +267,7 @@ def analyze_quiet_phases(
                 effect = _effect(list(tables.values()), label, feature, study.tests)
                 tests.setdefault(f"{question}:{feature}", {})[period] = effect
     for result in tests.values():
-        result["passes"] = _passes(result)
+        result["passes"] = passes(result)
     return {
         "analysis": "quiet_phase",
         "notice": "Descriptive: no fills, costs or P&L. Moves in units of the prior mean true range.",
@@ -298,13 +298,20 @@ def _effect(tables: list[pd.DataFrame], label: str, feature: str, tests: int) ->
     else:
         tables = [t[t["quiet"] & t[feature].notna()] for t in tables]
         columns, factor = (label, feature), 0.5
+    return compare_groups(tables, *columns, factor, tests)
+
+
+def compare_groups(
+    tables: Sequence[pd.DataFrame], group: str, value: str, factor: float, tests: int
+) -> dict:
+    """:func:`pooled_effect` of two columns, one table per symbol."""
     months = [t.index.year * 12 + t.index.month for t in tables]
     first = min((m.min() for m in months if len(m)), default=0)
     last = max((m.max() for m in months if len(m)), default=0)
     samples = [
         (
-            t[columns[0]].to_numpy(dtype=bool),
-            t[columns[1]].to_numpy(dtype=np.float64),
+            t[group].to_numpy(dtype=bool),
+            t[value].to_numpy(dtype=np.float64),
             m.to_numpy() - first,
         )
         for t, m in zip(tables, months)
@@ -312,7 +319,7 @@ def _effect(tables: list[pd.DataFrame], label: str, feature: str, tests: int) ->
     return pooled_effect(samples, int(last - first) + 1, factor, tests)
 
 
-def _passes(result: Mapping[str, dict]) -> bool:
+def passes(result: Mapping[str, dict]) -> bool:
     found, confirmed = (result[p] for p in PERIODS)
     if found["effect"] is None or confirmed["effect"] is None:
         return False

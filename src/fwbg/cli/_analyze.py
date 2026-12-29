@@ -16,6 +16,11 @@ from fwbg.exploration.exit_analyzer import (
     write_json,
 )
 from fwbg.exploration.quiet import QuietStudy, analyze_quiet_phases, format_quiet_phases
+from fwbg.exploration.swing_range import (
+    SwingRangeStudy,
+    analyze_swing_ranges,
+    format_swing_ranges,
+)
 from fwbg.data import config as data_config
 from fwbg.data.loader import load_data_aligned
 from fwbg.data.resample import resample_ohlcv
@@ -106,6 +111,11 @@ Examples:
         help="Tests in the whole family, earlier studies included (default: 16)",
     )
     quiet.add_argument(
+        "--swing-range",
+        action="store_true",
+        help="Study wide ranges with completed and failed breaks instead of quiet phases",
+    )
+    quiet.add_argument(
         "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
     )
     group = parser.add_argument_group("research register")
@@ -135,7 +145,7 @@ Examples:
     ):
         parser.error("event options require --event-lookback")
 
-    quiet_study = None
+    quiet_study: QuietStudy | SwingRangeStudy | None = None
     if args.quiet_split is not None:
         if study is not None:
             parser.error("--quiet-split and --event-lookback are separate studies")
@@ -148,12 +158,18 @@ Examples:
                 tests=args.quiet_tests,
                 extend=args.quiet_extend,
             )
+            if args.swing_range:
+                if args.quiet_extend is not None:
+                    raise ValueError("--quiet-extend does not apply to --swing-range")
+                quiet_study = SwingRangeStudy(args.quiet_split, tests=args.quiet_tests)
             if args.resample:
                 args.resample = Timeframe.from_str(args.resample).canonical
         except ValueError as exc:
             parser.error(str(exc))
-    elif args.resample or args.quiet_extend is not None:
-        parser.error("--resample and --quiet-extend require --quiet-split")
+    elif args.resample or args.swing_range or args.quiet_extend is not None:
+        parser.error(
+            "--resample, --swing-range and --quiet-extend require --quiet-split"
+        )
     elif len(args.asset) > 1:
         parser.error("several assets require --quiet-split")
 
@@ -204,7 +220,7 @@ Examples:
         )
         if quiet_study is not None:
             config.pop("exit_strategies")
-            config.update(analysis="quiet_phase", study=asdict(quiet_study))
+            config.update(analysis=_study_name(quiet_study), study=asdict(quiet_study))
             config["timeframe"] = args.resample or config["timeframe"]
 
             def produce_quiet(output: Path, allowed: dict[str, str | None]) -> None:
@@ -290,10 +306,14 @@ def _write_reports(
         print(f"\n  -> {out_path}")
 
 
+def _study_name(study: QuietStudy | SwingRangeStudy) -> str:
+    return "swing_range" if isinstance(study, SwingRangeStudy) else "quiet_phase"
+
+
 def _write_quiet_report(
     files: list[str],
     output: Path,
-    study: QuietStudy,
+    study: QuietStudy | SwingRangeStudy,
     args: argparse.Namespace,
     window: dict[str, str | None],
 ) -> None:
@@ -307,10 +327,15 @@ def _write_quiet_report(
         if args.resample:
             prices = resample_ohlcv(prices, args.resample)
         markets[_file_symbol(path)] = prices
-    result = analyze_quiet_phases(markets, study, args.max_bars)
+    if isinstance(study, SwingRangeStudy):
+        result = analyze_swing_ranges(markets, study, args.max_bars)
+        text = format_swing_ranges(result)
+    else:
+        result = analyze_quiet_phases(markets, study, args.max_bars)
+        text = format_quiet_phases(result)
     result["window"] = {"start": window["start_date"], "end": window["end_date"]}
-    print(format_quiet_phases(result))
-    out_path = output / "quiet_phase.json"
+    print(text)
+    out_path = output / f"{_study_name(study)}.json"
     write_json(result, out_path)
     print(f"\n  -> {out_path}")
 

@@ -216,13 +216,19 @@ def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision)
         assert report.read_text() == "other register"
 
 
-def test_quiet_study_is_one_trial_over_all_assets_before_the_cutoff(tmp_path, gated):
+@pytest.mark.parametrize(
+    "extra,name", [([], "quiet_phase"), (["--swing-range"], "swing_range")]
+)
+def test_phase_study_is_one_trial_over_all_assets_before_the_cutoff(
+    tmp_path, gated, extra, name
+):
     files = [tmp_path / "EURUSD_HOUR.csv", tmp_path / "GBPUSD_HOUR.csv"]
     for path in files:
         write_csv(path, start="2024-06-01", n=9000)
     run_analyze(
         [
             *map(str, files),
+            *extra,
             "--quiet-split",
             "2025-01-01",
             "--resample",
@@ -239,13 +245,14 @@ def test_quiet_study_is_one_trial_over_all_assets_before_the_cutoff(tmp_path, ga
     )
     [trial] = read_trials(gated / LEDGER_FILENAME)
     assert trial.window == {"start": None, "end": CUTOFF}
-    report = tmp_path / "out" / "S-0007" / trial.trial_id / "quiet_phase.json"
+    report = tmp_path / "out" / "S-0007" / trial.trial_id / f"{name}.json"
     result = json.loads(report.read_text(encoding="utf-8"))
     assert result["symbols"] == ["EURUSD", "GBPUSD"]
     assert result["window"]["end"] == CUTOFF
     stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
     config = json.loads(stored.read_text(encoding="utf-8"))
     assert config["symbols"] == ["EURUSD", "GBPUSD"]
+    assert config["strategy"]["analysis"] == name
     assert config["strategy"]["timeframe"] == "HOUR_4"
     assert config["strategy"]["study"]["split"] == "2025-01-01"
 
