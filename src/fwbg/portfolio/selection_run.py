@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .data import file_fingerprint, read_daily_csv
+from .data import file_fingerprint
 from .engine import summarize
 from .robustness import _check_series, monthly_returns
 from .selection import PRICE_COLUMNS, SelectionSettings, run_selection
@@ -45,6 +45,9 @@ def _read_long(path: Path, date: str, columns: list[str], end_date: str | None):
     if missing := set(columns) - set(frame.columns):
         raise ValueError(f"{path.name} misses columns: {sorted(missing)}")
     frame[date] = pd.to_datetime(frame[date], format="%Y-%m-%d")
+    if frame[date].isna().any():
+        row = int(frame[date].isna().to_numpy().argmax()) + 2
+        raise ValueError(f"{path.name} line {row}: {date} is empty")
     if end_date is not None:
         frame = frame[frame[date] < pd.Timestamp(end_date)]
     return frame
@@ -67,29 +70,36 @@ def run_selection_experiment(
     exits = _read_long(
         paths["exits"], "last_date", ["symbol", "last_date", "final_return"], end_date
     )
-    benchmark = read_daily_csv(paths["benchmark"])["close_total_return"]
-    if end_date is not None:
-        benchmark = benchmark[benchmark.index < pd.Timestamp(end_date)]
+    benchmark = (
+        _read_long(paths["benchmark"], "date", ["date", "close_total_return"], end_date)
+        .set_index("date")["close_total_return"]
+        .astype(float)
+    )
     result = run_selection(prices, signals, exits, benchmark, settings)
 
     metrics = summarize(result.equity)
-    monthly = monthly_returns(result.equity)
-    against_benchmark = _check_series(
-        monthly["selection"],
-        benchmark=monthly["benchmark"],
-        permutations=10_000,
-        seed=settings.seed,
-    )
+    monthly = None
+    against_benchmark = {
+        "status": "total_loss",
+        "checks_passed": False,
+        "reason": "A series lost all its capital; monthly returns are undefined",
+    }
+    if (result.equity > 0).all(axis=None):
+        monthly = monthly_returns(result.equity)
+        against_benchmark = _check_series(
+            monthly["selection"],
+            benchmark=monthly["benchmark"],
+            permutations=10_000,
+            seed=settings.seed,
+        )
     years = metrics["selection"]["years"]
     random_cagr = (result.random_final / settings.initial_capital) ** (1 / years) - 1
-    random = None
-    if len(random_cagr):
-        reached = int((random_cagr >= metrics["selection"]["cagr"]).sum())
-        random = {
-            "draws": len(random_cagr),
-            "median_cagr": float(np.median(random_cagr)),
-            "p_value": (reached + 1) / (len(random_cagr) + 1),
-        }
+    reached = int((random_cagr >= metrics["selection"]["cagr"]).sum())
+    random = {
+        "draws": len(random_cagr),
+        "median_cagr": float(np.median(random_cagr)),
+        "p_value": (reached + 1) / (len(random_cagr) + 1),
+    }
     report = {
         "created_at": datetime.now(timezone.utc).isoformat(),
         "config": config,
@@ -110,7 +120,8 @@ def run_selection_experiment(
     result.equity.to_csv(output / "equity.csv")
     result.trades.to_csv(output / "trades.csv", index=False)
     result.holdings.to_csv(output / "holdings.csv", index=False)
-    monthly.to_csv(output / "monthly_returns.csv")
+    if monthly is not None:
+        monthly.to_csv(output / "monthly_returns.csv")
     pd.Series(random_cagr, name="cagr").to_csv(output / "random_draws.csv", index=False)
     (output / "results.json").write_text(
         json.dumps(report, indent=2, default=_plain, allow_nan=False) + "\n"
@@ -146,13 +157,10 @@ def _report(config, result, metrics, random) -> str:
             f"| {name} | {row['cagr']:.2%} | {row['max_drawdown']:.2%} | "
             f"{'-' if sharpe is None else format(sharpe, '.2f')} |"
         )
-    if random:
-        lines += [
-            "",
-            f"Random picks ({random['draws']} draws, same size, volume class and turnover): "
-            f"median CAGR {random['median_cagr']:.2%}, p = {random['p_value']:.3f}.",
-        ]
     lines += [
+        "",
+        f"Random picks ({random['draws']} draws, same size, volume class and turnover): "
+        f"median CAGR {random['median_cagr']:.2%}, p = {random['p_value']:.3f}.",
         "",
         f"Names that vanished without an exit entry: {result.unrecorded_exits}.",
         "The universe series pays proportional costs only; it is a yardstick, not a tradable book.",

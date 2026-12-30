@@ -101,8 +101,9 @@ def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
                 for name in ("prices", "signals", "exits", "benchmark")
             },
         }
-        # The universe holds thousands of names; the price digest pins them.
-        return described, [str(config["name"])]
+        # The universe holds thousands of names; the price digest pins them. The
+        # config's name must stay out: symbols are part of the fingerprint.
+        return described, ["UNIVERSE"]
     if args.command == "search":
         protocol = _read_json(args.protocol)
         base_path = args.protocol.parent / protocol["base_config"]

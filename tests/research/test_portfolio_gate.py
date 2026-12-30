@@ -263,3 +263,42 @@ def test_select_reads_only_data_before_the_cutoff_and_is_recorded(tmp_path, gate
     assert trial.kind is TrialKind.ITERATION and trial.metrics == {}
     with pytest.raises(SystemExit):
         select(path, tmp_path / "two", "--research-id", "S-0007", "--note", "again")
+
+
+def test_renaming_a_select_config_does_not_make_it_new(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    path.write_text(json.dumps({**json.loads(path.read_text()), "name": "renamed"}))
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "two", "--research-id", "S-0007", "--note", "again")
+    assert len(read_trials(gated / LEDGER_FILENAME)) == 1
+
+
+def test_select_ignores_benchmark_values_after_the_cutoff(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    file = tmp_path / "benchmark.csv"
+    file.write_text(file.read_text().replace("2025-12-31,100.0", "2025-12-31,broken"))
+    select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    assert (tmp_path / "out" / "results.json").exists()
+
+
+def test_select_names_the_row_with_an_empty_date(tmp_path, gated, capsys):
+    path = write_select_inputs(tmp_path)
+    (tmp_path / "exits.csv").write_text("symbol,last_date,final_return\nNA,,0.1\n")
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    assert "exits.csv line 2" in capsys.readouterr().err
+
+
+def test_select_reports_a_total_loss(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    prices = pd.read_csv(tmp_path / "prices.csv", keep_default_na=False)
+    vanished = (prices["symbol"] == "NA") & (prices["date"] > "2024-06-03")
+    prices[~vanished].to_csv(tmp_path / "prices.csv", index=False)
+    (tmp_path / "signals.csv").write_text("known_date,symbol,score\n2024-02-05,NA,2\n")
+    changes = {"missing_exit_return": -1, "one_way_cost_bps": 0, "min_fee": 0}
+    path.write_text(json.dumps({**json.loads(path.read_text()), **changes}))
+    select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    report = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert report["metrics"]["selection"]["total_return"] == -1
+    assert report["against_benchmark"]["status"] == "total_loss"

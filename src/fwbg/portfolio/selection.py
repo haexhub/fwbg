@@ -43,12 +43,16 @@ class SelectionSettings:
         """Reject values the simulation cannot honour."""
         if self.rebalance not in ("monthly", "weekly"):
             raise ValueError("rebalance must be monthly or weekly")
-        for name in ("top_n", "max_signal_age_days", "max_gap_sessions"):
+        for name in (
+            "top_n",
+            "max_signal_age_days",
+            "max_gap_sessions",
+            "random_draws",
+        ):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
-        for name in ("random_draws", "seed"):
-            if type(getattr(self, name)) is not int or getattr(self, name) < 0:
-                raise ValueError(f"{name} must be a non-negative integer")
+        if type(self.seed) is not int or self.seed < 0:
+            raise ValueError("seed must be a non-negative integer")
         checks = {
             "min_raw_price": self.min_raw_price >= 0,
             "min_dollar_volume": self.min_dollar_volume >= 0,
@@ -101,6 +105,14 @@ def _check_prices(prices: pd.DataFrame) -> None:
         or (values < 0).any()
     ):
         raise ValueError("prices and volumes must be finite, prices positive")
+
+
+def _check_exits(exits: pd.DataFrame) -> None:
+    if exits["symbol"].duplicated().any():
+        raise ValueError("exits hold a symbol twice; give a reused ticker its own name")
+    returns = exits["final_return"].to_numpy(float)
+    if not np.isfinite(returns).all() or (returns < -1).any():
+        raise ValueError("exit final_return must be finite and at least -1")
 
 
 def _decisions(prices, signals, market: _Market, settings) -> dict[int, tuple]:
@@ -185,7 +197,11 @@ def _mark(market: _Market, held: dict[int, list], i: int, settings) -> list[tupl
             position[1], position[2] = price, 0
             continue
         position[2] += 1
-        recorded = j in market.exit_day and market.dates[i] > market.exit_day[j]
+        # an entry older than the last price belongs to an earlier listing
+        last_priced = market.dates[i - position[2]]
+        recorded = (
+            j in market.exit_day and last_priced <= market.exit_day[j] < market.dates[i]
+        )
         if recorded or position[2] >= settings.max_gap_sessions:
             change = market.exit_return[j] if recorded else settings.missing_exit_return
             gone.append((j, position[0] * (1 + change), recorded))
@@ -208,12 +224,19 @@ def _simulate(
     ] = {}  # column -> [value, last total-return price, missing days]
     equity, trades, holdings = [cash], [], []
     unrecorded = 0
+    limits: dict[int, float] = {}
+    leaving: dict[int, int] = {}  # deselected column -> day of its rebalance
 
-    def note(i, j, notional, cost):
+    def fill_limit(i, j):
+        """The order limit known at the decision, capped by the volume of the fill day."""
+        limit = min(limits[j], market.volume[i, j] * settings.max_volume_share)
+        return limit if np.isfinite(limit) and np.isfinite(market.total[i, j]) else 0.0
+
+    def note(i, j, notional, cost, rebalance=None):
         if record:
             trades.append(
                 (
-                    market.dates[i - 1],
+                    market.dates[(i if rebalance is None else rebalance) - 1],
                     market.dates[i],
                     market.symbols[j],
                     notional,
@@ -229,23 +252,28 @@ def _simulate(
         if i in decisions:
             ranked, classes, limits = decisions[i]
             target = choose(i, ranked, classes)
-            for j in [j for j in held if j not in target]:
-                if not np.isfinite(market.total[i, j]):
-                    continue
-                notional = min(held[j][0], limits[j] if np.isfinite(limits[j]) else 0.0)
-                fee = max(settings.min_fee, notional * rate)
-                if notional <= fee:
-                    continue
-                cash += notional - fee
-                held[j][0] -= notional
-                note(i, j, -notional, fee)
-                if held[j][0] <= 1e-9:
-                    del held[j]
+            leaving = {j: i for j in held if j not in target}
+        for j, rebalance in list(leaving.items()):
+            if j in held and fill_limit(i, j) <= 0:
+                continue  # no trade possible today: sell at the next close
+            del leaving[j]
+            if j not in held:
+                continue
+            notional = min(held[j][0], fill_limit(i, j))
+            fee = max(settings.min_fee, notional * rate)
+            if notional <= fee:
+                continue
+            cash += notional - fee
+            held[j][0] -= notional
+            note(i, j, -notional, fee, rebalance)
+            if held[j][0] <= 1e-9:
+                del held[j]
+        if i in decisions:
             size = (cash + sum(p[0] for p in held.values())) / settings.top_n
             names = [
                 j for j in target if j not in held and np.isfinite(market.total[i, j])
             ]
-            wanted = np.array([min(size, limits[j]) for j in names], dtype=float)
+            wanted = np.array([min(size, fill_limit(i, j)) for j in names], dtype=float)
             if len(names):
                 for j, notional in zip(
                     names, _scaled_buys(wanted, cash, rate, settings.min_fee)
@@ -267,22 +295,26 @@ def _simulate(
 
 
 def _shadow(settings: SelectionSettings, draw: int):
-    """A random pick that changes only when the real selection changes."""
+    """A random pick that changes when the real selection changes.
+
+    The volume class is matched when a name is picked, not again while it is kept.
+    """
     rng = np.random.default_rng([settings.seed, draw])
     shadows: dict[int, int] = {}
 
     def choose(_i, ranked, classes):
+        released = set()
         for name in list(shadows):
             if name not in ranked or shadows[name] not in classes:
-                del shadows[name]
+                released.add(shadows.pop(name))
         for name in ranked:
             if name in shadows:
                 continue
             taken = set(shadows.values())
-            pool = [
-                j for j, c in classes.items() if c == classes[name] and j not in taken
-            ]
-            pool = pool or [j for j in classes if j not in taken]
+            free = [j for j in classes if j not in taken]
+            # redrawing a released name would skip the trade the real selection paid for
+            fresh = [j for j in free if j not in released]
+            pool = [j for j in fresh if classes[j] == classes[name]] or fresh or free
             if pool:
                 shadows[name] = int(rng.choice(sorted(pool)))
         return [shadows[name] for name in ranked if name in shadows]
@@ -311,10 +343,22 @@ def _universe(market: _Market, decisions: dict[int, tuple], settings) -> np.ndar
             )
             size *= 1 - rate * turnover / free if free > 0 else 1.0
             held = stuck | {j: [size, market.total[i, j], 0] for j in names}
-            cash = 0.0 if names else free
+            cash = 0.0 if names else free - rate * turnover
             total = cash + sum(p[0] for p in held.values())
         equity.append(total)
     return np.array(equity)
+
+
+def _buy_and_hold(benchmark: np.ndarray, settings: SelectionSettings) -> np.ndarray:
+    """The benchmark bought once with the costs and sizing of a selection order."""
+    capital, rate = settings.initial_capital, settings.one_way_cost_bps / 10_000
+    invested = float(
+        _scaled_buys(np.array([capital]), capital, rate, settings.min_fee)[0]
+    )
+    fee = max(settings.min_fee, invested * rate)
+    if invested <= fee:
+        invested = fee = 0.0
+    return capital - invested - fee + invested * benchmark / benchmark[0]
 
 
 def run_selection(
@@ -334,6 +378,7 @@ def run_selection(
     settings.validate()
     validate_daily_index(benchmark.index, "benchmark")
     _check_prices(prices)
+    _check_exits(exits)
     if not np.isfinite(signals["score"].to_numpy(float)).all():
         raise ValueError("scores must be finite")
     if not np.isfinite(benchmark.to_numpy(float)).all() or (benchmark <= 0).any():
@@ -376,10 +421,6 @@ def run_selection(
         ]
     )
     index = dates[start - 1 :]
-    invested = settings.initial_capital - max(
-        settings.min_fee, settings.initial_capital * settings.one_way_cost_bps / 10_000
-    )
-    held_benchmark = benchmark.to_numpy(float)[start:]
     frame = pd.DataFrame(
         {
             "selection": equity,
@@ -387,7 +428,7 @@ def run_selection(
             "benchmark": np.concatenate(
                 [
                     [settings.initial_capital],
-                    invested * held_benchmark / held_benchmark[0],
+                    _buy_and_hold(benchmark.to_numpy(float)[start:], settings),
                 ]
             ),
             "cash": settings.initial_capital,
