@@ -432,3 +432,17 @@ def test_holdout_without_the_register_is_refused(tmp_path, gated, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         select(path, tmp_path / "out", *LOOK)
     assert exc.value.code == 2 and not (tmp_path / "out").exists()
+
+
+def test_signals_that_end_before_the_cutoff_do_not_use_up_the_look(
+    tmp_path, gated, capsys
+):
+    path = write_select_inputs(tmp_path)
+    keep_rows(tmp_path, "signals.csv", "known_date", "2024-12-31")
+    path.write_text(
+        json.dumps({**json.loads(path.read_text()), "max_signal_age_days": 30})
+    )
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", *LOOK)
+    assert "no eligible signal" in capsys.readouterr().err
+    assert not read_trials(gated / LEDGER_FILENAME)

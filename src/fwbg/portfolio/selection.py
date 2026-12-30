@@ -377,7 +377,9 @@ def prepare_selection(
     Simulates nothing, so a holdout look can be checked before it is counted.
     With ``start`` the account opens at the first rebalance on or after it, in
     cash if nothing is eligible then: a gap in the signals must not shorten the
-    window. Without it, the account opens with the first eligible signal.
+    window. Signals that never make anything eligible there are refused, since
+    such a look would show nothing. Without ``start``, the account opens with
+    the first eligible signal.
     """
     settings.validate()
     validate_daily_index(benchmark.index, "benchmark")
