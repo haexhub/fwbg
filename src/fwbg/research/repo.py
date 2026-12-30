@@ -25,6 +25,8 @@ _DIRECTORIES = ("strategies", "configs", "templates", "reports")
 REGISTER_PATHS = ("strategies", "configs", LEDGER_FILENAME)
 _GITIGNORE = ".gitignore"
 REGISTER_LOCK = ".register.lock"
+# The branch that hands out card numbers for every computer sharing the register.
+SHARED_BRANCH = "main"
 # *.tmp: store_config writes through temporary files that must never be committed.
 _GITIGNORE_TEXT = f".staging/\n{REGISTER_LOCK}\n*.tmp\n"
 _GIT_TIMEOUT = 30.0
@@ -192,6 +194,43 @@ def commit_register(research_dir: Path, paths: Sequence[str], message: str) -> b
     return True
 
 
+def behind_remote(research_dir: Path) -> bool:
+    """Whether ``origin``'s shared branch has commits that ``HEAD`` lacks.
+
+    Only asks the remote and writes nothing, so it needs no lock. ``False`` for a
+    register without ``origin``. An unreachable remote is logged and also counts as
+    ``False``: the API container has no credentials, and offline work must go on.
+    """
+    if not _git(
+        research_dir, "config", "--get", "remote.origin.url", ok_codes=(0, 1)
+    ).stdout:
+        return False
+    try:
+        listed = _git(
+            research_dir, "ls-remote", "origin", f"refs/heads/{SHARED_BRANCH}"
+        ).stdout.split()
+    except ResearchRepoError as exc:
+        log.warning(
+            "could not compare the research register with origin/%s; "
+            "a new card number may already be taken there: %s",
+            SHARED_BRANCH,
+            exc,
+        )
+        return False
+    if not listed:
+        return False
+    # 1: known here but not contained in HEAD; 128: the commit was never fetched.
+    contained = _git(
+        research_dir,
+        "merge-base",
+        "--is-ancestor",
+        listed[0],
+        "HEAD",
+        ok_codes=(0, 1, 128),
+    )
+    return contained.returncode != 0
+
+
 def config_path(research_dir: Path, fingerprint: str) -> Path:
     """Where the config with *fingerprint* is stored: ``configs/<hex>.json``."""
     return research_dir / "configs" / f"{fingerprint.removeprefix('sha256:')}.json"
@@ -261,6 +300,7 @@ def _git(
     env = isolated_git_env()
     # Never search above the register: a damaged .git must not fall back to an enclosing repo.
     env["GIT_CEILING_DIRECTORIES"] = str(cwd.resolve().parent)
+    env["GIT_TERMINAL_PROMPT"] = "0"
     # The API container (root) works on a register its host user owns; git refuses that
     # without an explicit safe.directory, which only protected config (here: -c) may set.
     # Trusting it runs the register's .git/config and hooks as root in the container;

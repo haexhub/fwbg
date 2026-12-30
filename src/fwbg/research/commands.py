@@ -44,7 +44,9 @@ from fwbg.research.pending import live_runs, read_pending, recover_stale
 from fwbg.research.repo import (
     CRITERIA_TEMPLATE,
     REGISTER_PATHS,
+    SHARED_BRANCH,
     ResearchRepoError,
+    behind_remote,
     commit_register,
     register_lock,
 )
@@ -107,7 +109,11 @@ def new_card(
     hypothesis: str | None = None,
     mechanism: str | None = None,
 ) -> Path:
-    """Register a new active card with criteria frozen from the template plus *criteria*."""
+    """Register a new active card with criteria frozen from the template plus *criteria*.
+
+    Refused while the shared branch on ``origin`` has commits missing here: the next
+    number may already belong to a card registered on another computer.
+    """
     _one_line(title, "title")
     holdout_cutoff = cutoff or months_before(today, DEFAULT_HOLDOUT_MONTHS)
     if holdout_cutoff > today:
@@ -121,6 +127,11 @@ def new_card(
     body = _BODY.format(
         hypothesis=hypothesis or _PLACEHOLDER, mechanism=mechanism or _PLACEHOLDER
     )
+    if behind_remote(research_dir):
+        raise CommandError(
+            f"the research register is behind origin/{SHARED_BRANCH}, so a new card could "
+            f"reuse a number; run 'git -C {research_dir} pull origin {SHARED_BRANCH}' first"
+        )
     with register_lock(research_dir):
         card = ResearchCard(
             id=next_card_id(research_dir, read_trials(research_dir / LEDGER_FILENAME)),

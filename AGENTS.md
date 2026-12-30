@@ -6,7 +6,9 @@ private research register in `$FWBG_WORKSPACE/research`.
 - Before proposing a test, look at what was tried:
   `python -m fwbg.cli research list` and `python -m fwbg.cli research show S-NNNN`.
 - A new idea gets a card first: `python -m fwbg.cli research new "<title>" --tags …`,
-  with its hypothesis and mechanism written before the first run.
+  with its hypothesis and mechanism written before the first run. The command
+  refuses while the register is behind `origin/main`: pull first, and push
+  right after the study, so that no number is given out twice.
 - Every run passes `--research-id S-NNNN --note "<what changed and why>"`;
   re-running an identical configuration needs `--reason`. Dry-run with `--check`.
 - `python -m fwbg.cli analyze` (MFE/MAE exit analysis) takes the same
