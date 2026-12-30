@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fwbg.exploration import triangle
+from fwbg.exploration import first_touch
 from fwbg.exploration.triangle import (
     FAILED,
     STEEP,
@@ -106,7 +106,7 @@ def test_first_touch_of_target_or_stop(after, first):
 def test_no_break_is_taken_while_a_trade_is_open(monkeypatch):
     prices, study = walk(2), TriangleStudy(split="2013-01-01")
     unresolved = (0.0, -1, 0.0, -1)
-    monkeypatch.setattr(triangle, "_simulate_trade_numba", lambda *_: unresolved)
+    monkeypatch.setattr(first_touch, "_simulate_trade_numba", lambda *_: unresolved)
     trades = triangle_trades(prices, study, 200)
     assert len(trades) > 5
     assert (np.diff(prices.index.get_indexer(trades.index)) >= 200).all()
