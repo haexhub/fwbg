@@ -25,6 +25,8 @@ _DIRECTORIES = ("strategies", "configs", "templates", "reports")
 REGISTER_PATHS = ("strategies", "configs", LEDGER_FILENAME)
 _GITIGNORE = ".gitignore"
 REGISTER_LOCK = ".register.lock"
+# The branch that hands out card numbers for every computer sharing the register.
+SHARED_BRANCH = "main"
 # *.tmp: store_config writes through temporary files that must never be committed.
 _GITIGNORE_TEXT = f".staging/\n{REGISTER_LOCK}\n*.tmp\n"
 _GIT_TIMEOUT = 30.0
@@ -87,7 +89,13 @@ def init_research_repo(research_dir: Path) -> bool:
         LEDGER_FILENAME,
         _GITIGNORE,
     )
-    _git(research_dir, "commit", "--quiet", "--message", "chore: initialise research register")
+    _git(
+        research_dir,
+        "commit",
+        "--quiet",
+        "--message",
+        "chore: initialise research register",
+    )
     return True
 
 
@@ -153,13 +161,31 @@ def commit_register(research_dir: Path, paths: Sequence[str], message: str) -> b
     if not paths:
         raise ValueError("commit_register needs at least one path")
     stageable = [
-        path for path in paths if (research_dir / path).exists() or _tracked(research_dir, path)
+        path
+        for path in paths
+        if (research_dir / path).exists() or _tracked(research_dir, path)
     ]
     if stageable:
         # Global excludes (e.g. *.json) must not hide register files.
-        _git(research_dir, "add", "--all", "--", *stageable, config=["core.excludesFile=/dev/null"])
+        _git(
+            research_dir,
+            "add",
+            "--all",
+            "--",
+            *stageable,
+            config=["core.excludesFile=/dev/null"],
+        )
     # --no-renames: a rename must list both names, or its deletion stays uncommitted.
-    diff = _git(research_dir, "diff", "--cached", "--no-renames", "--name-only", "-z", "--", *paths)
+    diff = _git(
+        research_dir,
+        "diff",
+        "--cached",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "--",
+        *paths,
+    )
     changed = [name for name in diff.stdout.split("\0") if name]
     if not changed:
         return False
@@ -168,12 +194,51 @@ def commit_register(research_dir: Path, paths: Sequence[str], message: str) -> b
     return True
 
 
+def behind_remote(research_dir: Path) -> bool:
+    """Whether ``origin``'s shared branch has commits that ``HEAD`` lacks.
+
+    Only asks the remote and writes nothing, so it needs no lock. ``False`` for a
+    register without ``origin``. An unreachable remote is logged and also counts as
+    ``False``: the API container has no credentials, and offline work must go on.
+    """
+    if not _git(
+        research_dir, "config", "--get", "remote.origin.url", ok_codes=(0, 1)
+    ).stdout:
+        return False
+    try:
+        listed = _git(
+            research_dir, "ls-remote", "origin", f"refs/heads/{SHARED_BRANCH}"
+        ).stdout.split()
+    except ResearchRepoError as exc:
+        log.warning(
+            "could not compare the research register with origin/%s; "
+            "a new card number may already be taken there: %s",
+            SHARED_BRANCH,
+            exc,
+        )
+        return False
+    if not listed:
+        return False
+    # 1: known here but not contained in HEAD; 128: the commit was never fetched.
+    contained = _git(
+        research_dir,
+        "merge-base",
+        "--is-ancestor",
+        listed[0],
+        "HEAD",
+        ok_codes=(0, 1, 128),
+    )
+    return contained.returncode != 0
+
+
 def config_path(research_dir: Path, fingerprint: str) -> Path:
     """Where the config with *fingerprint* is stored: ``configs/<hex>.json``."""
     return research_dir / "configs" / f"{fingerprint.removeprefix('sha256:')}.json"
 
 
-def store_config(research_dir: Path, fingerprint: str, config: Mapping[str, Any]) -> Path:
+def store_config(
+    research_dir: Path, fingerprint: str, config: Mapping[str, Any]
+) -> Path:
     """Store the fingerprinted *config* as ``configs/<hex>.json`` (content-addressed).
 
     Call it under :func:`register_lock`. The file is replaced atomically, so a crash
@@ -222,7 +287,9 @@ def _tracked(research_dir: Path, path: str) -> bool:
 
 def _has_commit(research_dir: Path) -> bool:
     """Exit code 1 means no commit yet; any other failure (a broken repository) raises."""
-    result = _git(research_dir, "rev-parse", "--verify", "--quiet", "HEAD", ok_codes=(0, 1))
+    result = _git(
+        research_dir, "rev-parse", "--verify", "--quiet", "HEAD", ok_codes=(0, 1)
+    )
     return result.returncode == 0
 
 
@@ -233,6 +300,7 @@ def _git(
     env = isolated_git_env()
     # Never search above the register: a damaged .git must not fall back to an enclosing repo.
     env["GIT_CEILING_DIRECTORIES"] = str(cwd.resolve().parent)
+    env["GIT_TERMINAL_PROMPT"] = "0"
     # The API container (root) works on a register its host user owns; git refuses that
     # without an explicit safe.directory, which only protected config (here: -c) may set.
     # Trusting it runs the register's .git/config and hooks as root in the container;
