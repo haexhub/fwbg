@@ -87,7 +87,13 @@ def init_research_repo(research_dir: Path) -> bool:
         LEDGER_FILENAME,
         _GITIGNORE,
     )
-    _git(research_dir, "commit", "--quiet", "--message", "chore: initialise research register")
+    _git(
+        research_dir,
+        "commit",
+        "--quiet",
+        "--message",
+        "chore: initialise research register",
+    )
     return True
 
 
@@ -153,13 +159,31 @@ def commit_register(research_dir: Path, paths: Sequence[str], message: str) -> b
     if not paths:
         raise ValueError("commit_register needs at least one path")
     stageable = [
-        path for path in paths if (research_dir / path).exists() or _tracked(research_dir, path)
+        path
+        for path in paths
+        if (research_dir / path).exists() or _tracked(research_dir, path)
     ]
     if stageable:
         # Global excludes (e.g. *.json) must not hide register files.
-        _git(research_dir, "add", "--all", "--", *stageable, config=["core.excludesFile=/dev/null"])
+        _git(
+            research_dir,
+            "add",
+            "--all",
+            "--",
+            *stageable,
+            config=["core.excludesFile=/dev/null"],
+        )
     # --no-renames: a rename must list both names, or its deletion stays uncommitted.
-    diff = _git(research_dir, "diff", "--cached", "--no-renames", "--name-only", "-z", "--", *paths)
+    diff = _git(
+        research_dir,
+        "diff",
+        "--cached",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "--",
+        *paths,
+    )
     changed = [name for name in diff.stdout.split("\0") if name]
     if not changed:
         return False
@@ -173,7 +197,9 @@ def config_path(research_dir: Path, fingerprint: str) -> Path:
     return research_dir / "configs" / f"{fingerprint.removeprefix('sha256:')}.json"
 
 
-def store_config(research_dir: Path, fingerprint: str, config: Mapping[str, Any]) -> Path:
+def store_config(
+    research_dir: Path, fingerprint: str, config: Mapping[str, Any]
+) -> Path:
     """Store the fingerprinted *config* as ``configs/<hex>.json`` (content-addressed).
 
     Call it under :func:`register_lock`. The file is replaced atomically, so a crash
@@ -222,7 +248,9 @@ def _tracked(research_dir: Path, path: str) -> bool:
 
 def _has_commit(research_dir: Path) -> bool:
     """Exit code 1 means no commit yet; any other failure (a broken repository) raises."""
-    result = _git(research_dir, "rev-parse", "--verify", "--quiet", "HEAD", ok_codes=(0, 1))
+    result = _git(
+        research_dir, "rev-parse", "--verify", "--quiet", "HEAD", ok_codes=(0, 1)
+    )
     return result.returncode == 0
 
 
