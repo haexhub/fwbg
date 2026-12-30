@@ -1,5 +1,6 @@
 """Registering a card needs the cards that other computers already pushed."""
 
+import shlex
 import subprocess
 from datetime import date
 
@@ -21,7 +22,7 @@ def git(cwd, *args) -> str:
 @pytest.fixture
 def shared_register(gate_register, tmp_path):
     """The gate register with an ``origin``, and a second clone on another computer."""
-    origin, other = tmp_path / "origin.git", tmp_path / "other"
+    origin, other = tmp_path / "origin.git", tmp_path / "other computer"
     git(tmp_path, "clone", "--quiet", "--bare", str(gate_register), str(origin))
     git(gate_register, "remote", "add", "origin", str(origin))
     git(tmp_path, "clone", "--quiet", str(origin), str(other))
@@ -69,3 +70,15 @@ def test_new_card_accepts_an_empty_remote(gate_register, tmp_path, caplog):
         new_card(gate_register, "First push", [], TODAY).name == "S-0008-first-push.md"
     )
     assert caplog.text == ""
+
+
+def test_the_pull_command_in_the_refusal_works_for_a_path_with_spaces(shared_register):
+    register, other = shared_register
+    new_card(register, "Elsewhere", [], TODAY)
+    git(register, "push", "--quiet", "origin", "main")
+    with pytest.raises(CommandError) as refused:
+        new_card(other, "Here", [], TODAY)
+    subprocess.run(
+        shlex.split(str(refused.value).partition("first run: ")[2]), check=True
+    )
+    assert new_card(other, "Here", [], TODAY).name == "S-0009-here.md"

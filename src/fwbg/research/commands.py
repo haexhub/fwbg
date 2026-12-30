@@ -11,6 +11,7 @@ from __future__ import annotations
 import calendar
 import logging
 import re
+import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -130,7 +131,8 @@ def new_card(
     if behind_remote(research_dir):
         raise CommandError(
             f"the research register is behind origin/{SHARED_BRANCH}, so a new card could "
-            f"reuse a number; run 'git -C {research_dir} pull origin {SHARED_BRANCH}' first"
+            f"reuse a number; first run: "
+            f"git -C {shlex.quote(str(research_dir))} pull origin {SHARED_BRANCH}"
         )
     with register_lock(research_dir):
         card = ResearchCard(
