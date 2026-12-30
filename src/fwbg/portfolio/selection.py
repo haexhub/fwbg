@@ -254,15 +254,14 @@ def _simulate(
             target = choose(i, ranked, classes)
             leaving = {j: i for j in held if j not in target}
         for j, rebalance in list(leaving.items()):
-            if j in held and fill_limit(i, j) <= 0:
-                continue  # no trade possible today: sell at the next close
-            del leaving[j]
             if j not in held:
+                del leaving[j]
                 continue
             notional = min(held[j][0], fill_limit(i, j))
             fee = max(settings.min_fee, notional * rate)
             if notional <= fee:
-                continue
+                continue  # nothing worth selling today: try the next close
+            del leaving[j]
             cash += notional - fee
             held[j][0] -= notional
             note(i, j, -notional, fee, rebalance)
@@ -298,6 +297,7 @@ def _shadow(settings: SelectionSettings, draw: int):
     """A random pick that changes when the real selection changes.
 
     The volume class is matched when a name is picked, not again while it is kept.
+    A class without another free name is replaced by any other one.
     """
     rng = np.random.default_rng([settings.seed, draw])
     shadows: dict[int, int] = {}

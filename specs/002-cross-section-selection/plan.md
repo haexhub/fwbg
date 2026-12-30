@@ -18,7 +18,8 @@ Ablauf je Umschichtung: zulässig ist, wer am Entscheidungstag Kurs und Umsatz e
 Gleichstand nach Symbol. Neue Titel werden gleich groß gekauft; ein weiter gewählter Titel wird nicht nachjustiert. Ein gehaltener Titel ohne
 Kurs geht nach seinem Abgangseintrag ab, sonst nach `max_gap_sessions` Handelstagen mit `missing_exit_return`. Eine
 Zufallsauswahl tauscht nur dann, wenn die echte Auswahl tauscht. `universe` trägt nur anteilige Kosten (Maßstab, nicht
-handelbar). Die Umsatzklasse gilt beim Ziehen, nicht fortlaufend. Ins Register geht der feste Platzhalter `UNIVERSE`
+handelbar). Die Umsatzklasse gilt beim Ziehen, nicht fortlaufend; ist dort kein anderer Titel frei, wird
+aus einer anderen Klasse gezogen. Ins Register geht der feste Platzhalter `UNIVERSE`
 als Symbol, damit Umbenennen keinen neuen Lauf ergibt; das Universum ist über die Prüfsumme der Preise
 festgehalten. Ergebnisreihen: `selection`, `universe`, `benchmark`, `cash`; die Zufallsauswahlen als
 Verteilung der Jahresrendite mit dem Anteil, der die Auswahl erreicht.

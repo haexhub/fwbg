@@ -250,6 +250,16 @@ def test_sale_without_a_price_happens_at_the_next_close():
     assert result.equity["selection"].iloc[-1] == pytest.approx(1000.0)
 
 
+def test_sale_that_cannot_cover_its_fee_stays_pending():
+    frame = prices({"A": FLAT_PATH, "B": FLAT_PATH})
+    thin = (frame["symbol"] == "A") & (frame["date"] == pd.Timestamp("2024-03-01"))
+    frame.loc[thin, "dollar_volume"] = 5.0
+    result = run(frame, ROTATION, min_fee=10.0)
+    sale = result.trades[result.trades["notional"] < 0].iloc[0]
+    assert sale["execution_date"] == pd.Timestamp("2024-03-04")
+    assert sale["notional"] == pytest.approx(-990.0)
+
+
 def test_fill_is_capped_by_the_volume_of_the_execution_day():
     frame = prices({"A": FLAT_PATH})
     frame.loc[frame["date"] == pd.Timestamp("2024-02-01"), "dollar_volume"] = 100.0
