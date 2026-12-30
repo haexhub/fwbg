@@ -3,6 +3,7 @@
 Registries and decorators are owned by fwbg_sdk.
 This module adds discovery logic and getter functions with auto-loading.
 """
+
 from importlib.metadata import entry_points
 from typing import Dict, Type, TYPE_CHECKING
 import logging
@@ -54,11 +55,13 @@ BROKER_ADAPTER_REGISTRY: Dict[str, Type["BrokerAdapter"]] = {}
 
 def register_broker_adapter(name: str):
     """Decorator to register a broker adapter."""
+
     def decorator(cls):
         BROKER_ADAPTER_REGISTRY[name] = cls
         cls.adapter_type = name
         log.debug(f"Registered broker adapter: {name}")
         return cls
+
     return decorator
 
 
@@ -120,6 +123,7 @@ def _ensure_plugins_loaded():
         _plugins_fully_loaded = False
     try:
         from fwbg.pipeline.registry import get_registry
+
         registry = get_registry()
         registry.auto_discover()
         _plugins_fully_loaded = True
