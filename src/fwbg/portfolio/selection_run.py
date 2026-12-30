@@ -61,6 +61,8 @@ def run_selection_experiment(
     ``end_date`` (YYYY-MM-DD, exclusive) drops later rows of every input before
     anything is computed; the research gate passes the card's cutoff here.
     """
+    if output.exists():
+        raise ValueError(f"output already exists: {output}")
     config, settings = load_selection_config(config_path)
     paths = {name: config_path.parent / config[name] for name in INPUTS}
     prices = _read_long(paths["prices"], "date", PRICE_COLUMNS, end_date)

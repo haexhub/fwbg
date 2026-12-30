@@ -302,3 +302,11 @@ def test_select_reports_a_total_loss(tmp_path, gated):
     report = json.loads((tmp_path / "out" / "results.json").read_text())
     assert report["metrics"]["selection"]["total_return"] == -1
     assert report["against_benchmark"]["status"] == "total_loss"
+
+
+def test_select_keeps_no_record_when_the_output_exists(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    (tmp_path / "out").mkdir()
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
+    assert not read_trials(gated / LEDGER_FILENAME)

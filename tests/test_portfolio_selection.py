@@ -269,7 +269,7 @@ def test_fill_is_capped_by_the_volume_of_the_execution_day():
 
 def test_random_pick_trades_when_the_selection_trades():
     for draw in range(20):
-        choose = _shadow(settings(), draw)
+        choose = _shadow(settings(), draw, np.ones((4, 3)))
         classes = {0: 0, 1: 0, 2: 0}
         [before] = choose(0, [0], classes)
         assert choose(1, [0], classes) == [before]
@@ -325,3 +325,48 @@ def test_exit_of_an_earlier_listing_is_ignored():
     )
     assert len(result.trades) == 1
     assert result.equity["selection"].iloc[-1] == pytest.approx(1000.0)
+
+
+def gap(*days):
+    path = np.full(len(DATES), 10.0)
+    for day in days:
+        path[DATES.get_loc(pd.Timestamp(day))] = np.nan
+    return path
+
+
+def test_volume_capped_sale_continues_on_later_sessions():
+    frame = prices({s: np.full(len(DATES), 10.0) for s in "AB"}, volume=20_000.0)
+    late = (frame["symbol"] == "A") & (frame["date"] >= pd.Timestamp("2024-02-05"))
+    frame.loc[late, "dollar_volume"] = 3000.0
+    sig = signals(
+        ("2024-01-10", "A", 2), ("2024-01-10", "B", 1), ("2024-02-10", "B", 3)
+    )
+    result = run(frame, sig, max_volume_share=0.1)
+    sales = result.trades[
+        (result.trades["symbol"] == "A") & (result.trades["notional"] < 0)
+    ]
+    assert list(sales["notional"]) == pytest.approx([-300.0, -300.0, -300.0, -100.0])
+    assert sales["execution_date"].iloc[-1] == pd.Timestamp("2024-03-06")
+
+
+def test_rejects_a_benchmark_that_runs_past_the_prices():
+    frame = prices({"A": np.full(len(DATES) - 1, 10.0)}, dates=DATES[:-1])
+    with pytest.raises(ValueError, match="past the last price"):
+        run(frame, signals(("2024-01-10", "A", 1)))
+
+
+def test_random_pick_trades_only_when_the_real_one_does():
+    # 20 names give four per volume class, so A has stand-ins to be drawn from
+    others = [f"B{i:02d}" for i in range(19)]
+    frame = prices({s: np.full(len(DATES), 10.0) for s in ["A", *others]})
+    # every name but the real pick A has a stale signal at the second decision
+    sig = signals(
+        ("2024-01-10", "A", 9),
+        *[("2024-01-10", name, 1) for name in others],
+        ("2024-02-20", "A", 9),
+    )
+    result = run(
+        frame, sig, max_signal_age_days=30, one_way_cost_bps=100, random_draws=20
+    )
+    assert len(result.trades) == 1
+    assert result.random_final == pytest.approx(1000 / 1.01)
