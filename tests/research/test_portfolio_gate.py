@@ -1,4 +1,4 @@
-"""The research gate on ``fwbg.portfolio.cli`` (run, search, swing-study)."""
+"""The research gate on ``fwbg.portfolio.cli`` (run, search, swing-study, select)."""
 
 import json
 
@@ -310,3 +310,82 @@ def test_select_keeps_no_record_when_the_output_exists(tmp_path, gated):
     with pytest.raises(SystemExit):
         select(path, tmp_path / "out", "--research-id", "S-0007", "--note", "first")
     assert not read_trials(gated / LEDGER_FILENAME)
+
+
+LOOK = ("--research-id", "S-0007", "--note", "the look", "--holdout")
+
+
+def test_select_holdout_trades_only_after_the_cutoff_and_counts_as_the_look(
+    tmp_path, gated
+):
+    path = write_select_inputs(tmp_path)
+    select(path, tmp_path / "out", *LOOK)
+    equity = pd.read_csv(tmp_path / "out" / "equity.csv", index_col=0, parse_dates=True)
+    # The cutoff is 30 April: that session decides, 1 May fills.
+    assert equity.index[0] == pd.Timestamp("2025-04-30")
+    assert equity.index[-1] == pd.Timestamp("2025-12-31")
+    trades = pd.read_csv(tmp_path / "out" / "trades.csv", keep_default_na=False)
+    assert trades["execution_date"].min() == "2025-05-01"
+    assert set(trades["symbol"]) == {"NA", "B"}
+    report = json.loads((tmp_path / "out" / "results.json").read_text())
+    assert report["holdout_start"] == CUTOFF
+    assert report["data_end_exclusive"] == "2026-01-01"
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.kind is TrialKind.HOLDOUT and trial.metrics == {}
+    assert trial.window["end"] == "2026-01-01"
+
+
+def test_select_holdout_is_allowed_after_iterations_but_only_once(
+    tmp_path, gated, capsys
+):
+    path = write_select_inputs(tmp_path)
+    select(path, tmp_path / "dev", "--research-id", "S-0007", "--note", "first")
+    select(path, tmp_path / "look", *LOOK)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "top_n": 2}))
+    with pytest.raises(SystemExit) as exc:
+        select(path, tmp_path / "again", *LOOK)
+    assert exc.value.code == 2 and "holdout_repeat" in capsys.readouterr().err
+    assert not (tmp_path / "again").exists()
+    select(path, tmp_path / "reasoned", *LOOK, "--reason", "corrected input")
+    kinds = [trial.kind for trial in read_trials(gated / LEDGER_FILENAME)]
+    assert kinds == [TrialKind.ITERATION, TrialKind.HOLDOUT, TrialKind.HOLDOUT]
+
+
+def test_select_holdout_needs_data_after_the_cutoff(tmp_path, gated, capsys):
+    path = write_select_inputs(tmp_path)
+    for name in ("prices.csv", "benchmark.csv"):
+        frame = pd.read_csv(tmp_path / name, keep_default_na=False)
+        frame[frame["date"] < CUTOFF].to_csv(tmp_path / name, index=False)
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", *LOOK)
+    assert "invalid_window" in capsys.readouterr().err
+    assert not read_trials(gated / LEDGER_FILENAME)
+
+
+def test_a_bad_config_does_not_use_up_the_holdout_look(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "top_n": 0}))
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", *LOOK)
+    assert not read_trials(gated / LEDGER_FILENAME)
+
+
+def test_a_holdout_look_that_crashes_stays_counted(tmp_path, gated, monkeypatch):
+    path = write_select_inputs(tmp_path)
+
+    def crash(*_args, **_kwargs):
+        raise ValueError("after the data was read")
+
+    monkeypatch.setattr("fwbg.portfolio.selection_run.run_selection", crash)
+    with pytest.raises(SystemExit):
+        select(path, tmp_path / "out", *LOOK)
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.kind is TrialKind.HOLDOUT
+
+
+def test_holdout_without_the_register_is_refused(tmp_path, gated, monkeypatch):
+    path = write_select_inputs(tmp_path)
+    monkeypatch.setenv(GATE_ENV, "off")
+    with pytest.raises(SystemExit) as exc:
+        select(path, tmp_path / "out", *LOOK)
+    assert exc.value.code == 2 and not (tmp_path / "out").exists()

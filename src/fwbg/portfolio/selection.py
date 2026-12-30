@@ -370,6 +370,8 @@ def run_selection(
     exits: pd.DataFrame,
     benchmark: pd.Series,
     settings: SelectionSettings,
+    *,
+    start: pd.Timestamp | None = None,
 ) -> SelectionResult:
     """Trade the selection and its comparators on the benchmark's calendar.
 
@@ -377,6 +379,9 @@ def run_selection(
     last_date, final_return relative to the last close. A held name without a
     price leaves by its exit entry, else after ``max_gap_sessions`` sessions at
     ``missing_exit_return``; neither rule looks at later prices.
+
+    With ``start``, the first fill is on or after that day, in a new account and
+    from the usual decision on the session before; earlier rows are history only.
     """
     settings.validate()
     validate_daily_index(benchmark.index, "benchmark")
@@ -412,11 +417,15 @@ def run_selection(
         },
     )
     decisions = _decisions(prices, signals, market, settings)
-    traded = {i: d for i, d in decisions.items() if d[0]}
+    traded = {
+        i: d
+        for i, d in decisions.items()
+        if d[0] and (start is None or dates[i] >= start)
+    }
     if not traded:
         raise ValueError("no eligible signal in any completed period")
-    start = min(traded)
-    decisions = {i: d for i, d in decisions.items() if i >= start}
+    first = min(traded)
+    decisions = {i: d for i, d in decisions.items() if i >= first}
 
     equity, trades, holdings, unrecorded = _simulate(
         market, decisions, lambda _i, ranked, _classes: ranked, settings, record=True
@@ -429,7 +438,7 @@ def run_selection(
             for draw in range(settings.random_draws)
         ]
     )
-    index = dates[start - 1 :]
+    index = dates[first - 1 :]
     frame = pd.DataFrame(
         {
             "selection": equity,
@@ -437,7 +446,7 @@ def run_selection(
             "benchmark": np.concatenate(
                 [
                     [settings.initial_capital],
-                    _buy_and_hold(benchmark.to_numpy(float)[start:], settings),
+                    _buy_and_hold(benchmark.to_numpy(float)[first:], settings),
                 ]
             ),
             "cash": settings.initial_capital,

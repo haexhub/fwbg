@@ -54,12 +54,17 @@ def _read_long(path: Path, date: str, columns: list[str], end_date: str | None):
 
 
 def run_selection_experiment(
-    config_path: Path, output: Path, end_date: str | None = None
+    config_path: Path,
+    output: Path,
+    end_date: str | None = None,
+    holdout_start: str | None = None,
 ) -> dict:
     """Run a selection and write its artifacts to a new directory.
 
     ``end_date`` (YYYY-MM-DD, exclusive) drops later rows of every input before
     anything is computed; the research gate passes the card's cutoff here.
+    ``holdout_start`` (YYYY-MM-DD, inclusive) is the first day that may trade: a
+    holdout look opens a new account there and uses earlier rows as history only.
     """
     if output.exists():
         raise ValueError(f"output already exists: {output}")
@@ -77,7 +82,8 @@ def run_selection_experiment(
         .set_index("date")["close_total_return"]
         .astype(float)
     )
-    result = run_selection(prices, signals, exits, benchmark, settings)
+    start = None if holdout_start is None else pd.Timestamp(holdout_start)
+    result = run_selection(prices, signals, exits, benchmark, settings, start=start)
 
     metrics = summarize(result.equity)
     monthly = None
@@ -106,6 +112,7 @@ def run_selection_experiment(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "config": config,
         "data_end_exclusive": end_date,
+        "holdout_start": holdout_start,
         "metrics": metrics,
         "random": random,
         "against_benchmark": against_benchmark,
