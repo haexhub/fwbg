@@ -160,7 +160,8 @@ def _report(config, result, metrics, random) -> str:
     lines += [
         "",
         f"Random picks ({random['draws']} draws, same size, volume class and turnover): "
-        f"median CAGR {random['median_cagr']:.2%}, p = {random['p_value']:.3f}.",
+        f"median CAGR {random['median_cagr']:.2%}, p = {random['p_value']:.3f}. "
+        "A pick comes from another class only if its own has no other free name.",
         "",
         f"Names that vanished without an exit entry: {result.unrecorded_exits}.",
         "The universe series pays proportional costs only; it is a yardstick, not a tradable book.",

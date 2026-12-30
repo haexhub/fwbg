@@ -350,12 +350,13 @@ All settings are required:
 - A signal counts from the session after `known_date`, for `max_signal_age_days`.
 - `dollar_volume` is screened by the median of the last 20 sessions (at least 10 present).
 - An order is at most `max_volume_share` of that median and of the fill day's volume. A sale that finds no
-  price or no volume is made at the next close that has both.
+  price, or too little volume to cover its fee, is made at the next close that allows it.
 - A name that stays selected is not traded again. New names get equity / `top_n`.
 - A held name without a price leaves by its exit row (`final_return` relative to the last close), else after
   `max_gap_sessions` sessions at `missing_exit_return`.
 - `results.json` compares with the benchmark held, all eligible names at equal weight (proportional costs
-  only) and random picks of the same size, volume class (when picked) and turnover.
+  only) and random picks of the same size, volume class (when picked; another class only if that one has no
+  other free name) and turnover.
 - No tax, no short positions, no holdout look yet: the run sees only data before the card's cutoff.
 
 ## Verification
