@@ -16,6 +16,7 @@ import pandas as pd
 from numba import njit
 from numpy.typing import NDArray
 
+from fwbg.exploration.first_touch import first_touch
 from fwbg.exploration.quiet import (
     PERIODS,
     QuietStudy,
@@ -23,7 +24,6 @@ from fwbg.exploration.quiet import (
     passes,
     phase_frame,
 )
-from fwbg.simulation.numba_core import _simulate_trade_numba
 
 FloatArray = NDArray[np.float64]
 Triangles = tuple[NDArray[np.int64], FloatArray]
@@ -323,21 +323,17 @@ def triangle_trades(
             risk = max(risk, study.min_risk * scale[i])
         if risk <= 0:
             continue
+        touched, exit_bar = first_touch(
+            arrays, i, side, event.target_distance, risk, horizon
+        )
+        free = exit_bar
         row = {
             "period": period.iloc[i],
             "side": side,
             # 45 degrees: one mean true range per bar.
             "degrees": np.degrees(np.arctan(event.slope / scale[i])),
-            "even_rate": risk / (risk + event.target_distance),
+            **touched,
         }
-        for name, direction in (("break", side), ("reverse", -side)):
-            _, exit_bar, _, reason = _simulate_trade_numba(
-                *arrays, i, direction, event.target_distance, risk, 0.0, 0.0, horizon, 0
-            )
-            row[f"{name}_target"] = reason == 0
-            row[f"{name}_stop"] = reason == 1
-            if name == "break":
-                free = exit_bar if reason >= 0 else i + horizon
         rows.append((prices.index[i], row))
     columns = "period side degrees even_rate break_target break_stop reverse_target reverse_stop"
     return pd.DataFrame(
