@@ -18,7 +18,8 @@ Ablauf je Umschichtung: zulässig ist, wer am Entscheidungstag Kurs und Umsatz e
 Gleichstand nach Symbol. Neue Titel werden gleich groß gekauft; ein weiter gewählter Titel wird nicht nachjustiert. Ein gehaltener Titel ohne
 Kurs geht nach seinem Abgangseintrag ab, sonst nach `max_gap_sessions` Handelstagen mit `missing_exit_return`. Eine
 Zufallsauswahl tauscht nur dann, wenn die echte Auswahl tauscht. `universe` trägt nur anteilige Kosten (Maßstab, nicht
-handelbar). Ins Register geht der Konfigurationsname als Symbol; das Universum ist über die Prüfsumme der Preise
+handelbar). Die Umsatzklasse gilt beim Ziehen, nicht fortlaufend. Ins Register geht der feste Platzhalter `UNIVERSE`
+als Symbol, damit Umbenennen keinen neuen Lauf ergibt; das Universum ist über die Prüfsumme der Preise
 festgehalten. Ergebnisreihen: `selection`, `universe`, `benchmark`, `cash`; die Zufallsauswahlen als
 Verteilung der Jahresrendite mit dem Anteil, der die Auswahl erreicht.
 
@@ -40,7 +41,7 @@ wurde befragt; er zeigt keine vorhandene Titelauswahl. Kein Verstoß.
 ### Extended
 
 - src/fwbg/portfolio/research.py `gate_portfolio_command` und `_describe` erhalten den Fall `select` (Prüfsummen aller
-  Eingaben, Symbole aus der Preisdatei). Vorhandene Befehle bleiben unverändert.
+  Eingaben). Vorhandene Befehle bleiben unverändert.
 - src/fwbg/portfolio/cli.py `main` erhält den Unterbefehl `select`.
 
 ### New

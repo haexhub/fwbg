@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fwbg.portfolio.selection import SelectionSettings, run_selection
+from fwbg.portfolio.selection import SelectionSettings, _shadow, run_selection
 
 DATES = pd.bdate_range("2024-01-02", "2024-03-29")
 
@@ -167,7 +167,13 @@ def test_comparators_and_determinism():
 
 @pytest.mark.parametrize(
     "changes",
-    [{"top_n": 0}, {"rebalance": "daily"}, {"max_volume_share": 0}, {"min_fee": -1}],
+    [
+        {"top_n": 0},
+        {"rebalance": "daily"},
+        {"max_volume_share": 0},
+        {"min_fee": -1},
+        {"random_draws": 0},
+    ],
 )
 def test_rejects_invalid_settings(changes):
     with pytest.raises(ValueError):
@@ -198,3 +204,114 @@ def test_rejects_price_days_missing_from_the_calendar():
     frame = prices({"A": np.full(len(DATES), 10.0)})
     with pytest.raises(ValueError, match="calendar"):
         run(frame, signals(("2024-01-10", "A", 1)), benchmark=FLAT.drop(DATES[5]))
+
+
+FLAT_PATH = np.full(len(DATES), 10.0)
+ROTATION = signals(
+    ("2024-01-10", "A", 2), ("2024-01-10", "B", 1), ("2024-02-10", "B", 3)
+)
+
+
+def exit_rows(*rows):
+    frame = pd.DataFrame(rows, columns=["symbol", "last_date", "final_return"])
+    frame["last_date"] = pd.to_datetime(frame["last_date"])
+    return frame
+
+
+@pytest.mark.parametrize(
+    ("costs", "sale_cost", "bought"),
+    [
+        # 1000 buys 1000/1.01 of A, which doubles; the sale pays 1 %.
+        (dict(one_way_cost_bps=100), 20 / 1.01, 1980 / 1.01 / 1.01),
+        # 990 of A doubles to 1980; the sale and the purchase pay 10 each.
+        (dict(min_fee=10.0), 10.0, 1960.0),
+    ],
+)
+def test_rotation_pays_for_the_sale_and_the_purchase(costs, sale_cost, bought):
+    frame = prices({"A": step(10, 20, "2024-02-15"), "B": FLAT_PATH})
+    result = run(frame, ROTATION, **costs)
+    _, sale, purchase = result.trades.itertuples()
+    assert (sale.symbol, purchase.symbol) == ("A", "B")
+    assert sale.notional == pytest.approx(
+        -2000 / 1.01 if "min_fee" not in costs else -1980
+    )
+    assert sale.cost == pytest.approx(sale_cost)
+    assert purchase.notional == pytest.approx(bought)
+    assert result.equity["selection"].iloc[-1] == pytest.approx(bought)
+
+
+def test_sale_without_a_price_happens_at_the_next_close():
+    path = step(10.0, 20.0, "2024-03-05")
+    path[DATES.get_loc(pd.Timestamp("2024-03-01"))] = np.nan
+    result = run(prices({"A": path, "B": FLAT_PATH}), ROTATION)
+    sale = result.trades[result.trades["notional"] < 0].iloc[0]
+    assert sale["execution_date"] == pd.Timestamp("2024-03-04")
+    assert sale["decision_date"] == pd.Timestamp("2024-02-29")
+    assert result.equity["selection"].iloc[-1] == pytest.approx(1000.0)
+
+
+def test_fill_is_capped_by_the_volume_of_the_execution_day():
+    frame = prices({"A": FLAT_PATH})
+    frame.loc[frame["date"] == pd.Timestamp("2024-02-01"), "dollar_volume"] = 100.0
+    result = run(frame, signals(("2024-01-10", "A", 1)), max_volume_share=0.1)
+    assert result.trades.iloc[0]["notional"] == pytest.approx(10.0)
+
+
+def test_random_pick_trades_when_the_selection_trades():
+    for draw in range(20):
+        choose = _shadow(settings(), draw)
+        classes = {0: 0, 1: 0, 2: 0}
+        [before] = choose(0, [0], classes)
+        assert choose(1, [0], classes) == [before]
+        assert choose(2, [1], classes) != [before]
+
+
+def test_universe_pays_for_moving_to_cash():
+    # the signal expires before the February decision
+    result = run(
+        prices({"A": FLAT_PATH}),
+        signals(("2024-01-20", "A", 1)),
+        one_way_cost_bps=100,
+        max_signal_age_days=30,
+    )
+    assert result.equity["universe"].iloc[-1] == pytest.approx(1000 * 0.99 * 0.99)
+
+
+@pytest.mark.parametrize(
+    ("costs", "expected"),
+    [(dict(one_way_cost_bps=100), 1000 / 1.01), (dict(min_fee=2000.0), 1000.0)],
+)
+def test_benchmark_purchase_is_sized_like_an_order(costs, expected):
+    result = run(prices({"A": FLAT_PATH}), signals(("2024-01-10", "A", 1)), **costs)
+    assert result.equity["benchmark"].iloc[-1] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("value", [np.nan, -1.5])
+def test_rejects_impossible_exit_returns(value):
+    with pytest.raises(ValueError, match="final_return"):
+        run(
+            prices({"A": FLAT_PATH}),
+            signals(("2024-01-10", "A", 1)),
+            exits=exit_rows(("A", "2024-02-14", value)),
+        )
+
+
+def test_rejects_two_exits_of_one_symbol():
+    with pytest.raises(ValueError, match="twice"):
+        run(
+            prices({"A": FLAT_PATH}),
+            signals(("2024-01-10", "A", 1)),
+            exits=exit_rows(("A", "2024-01-05", 0.0), ("A", "2024-02-14", 0.0)),
+        )
+
+
+def test_exit_of_an_earlier_listing_is_ignored():
+    path = FLAT_PATH.copy()
+    path[DATES.get_loc(pd.Timestamp("2024-02-20"))] = np.nan
+    result = run(
+        prices({"A": path}),
+        signals(("2024-01-10", "A", 1)),
+        exits=exit_rows(("A", "2024-01-05", -0.9)),
+    )
+    assert len(result.trades) == 1
+    assert result.equity["selection"].iloc[-1] == pytest.approx(1000.0)
