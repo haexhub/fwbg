@@ -1,10 +1,12 @@
-"""Research-register gate for the portfolio commands (``run``, ``search``, ``swing-study``).
+"""Research-register gate for the portfolio commands (``run``, ``search``, ``swing-study``, ``select``).
 
 Like ``fwbg analyze``, each command is put on record before it reads price data
-and sees only data before the card's holdout cutoff. ``run`` and ``search`` read
-an open-ended price history, so their window is clamped to the cutoff;
+and sees only data before the card's holdout cutoff. ``run``, ``search`` and
+``select`` read an open-ended price history, so their window is clamped to the cutoff;
 ``swing-study`` states its window in the protocol, so a protocol that reaches
 past the cutoff is refused (clamping it would change the frozen design).
+``select --holdout`` is the exception: it is recorded as the card's holdout look
+and trades only from the cutoff on; earlier rows serve as history.
 """
 
 from __future__ import annotations
@@ -16,12 +18,22 @@ import sys
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pandas as pd
 
-from fwbg.research.analysis import record_analysis
+from fwbg.research.analysis import holdout_cutoff, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
+from fwbg.research.study import register_holdout_look
+
+from .selection_run import check_holdout_inputs
+
+
+class DataWindow(NamedTuple):
+    """What a gated command may read and, for a holdout look, where trading starts."""
+
+    end_date: str | None = None  # exclusive; None: the command's own window holds
+    holdout_start: str | None = None
 
 
 def add_research_arguments(parser: argparse.ArgumentParser) -> None:
@@ -36,22 +48,26 @@ def add_research_arguments(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--reason", help="why an identical configuration runs again")
 
 
-def gate_portfolio_command(args: argparse.Namespace) -> str | None:
-    """Record the command and return the exclusive end date its data may reach.
+def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
+    """Record the command and return the window its data may reach.
 
-    Returns ``None`` when the gate is switched off (test suite only) or the
+    The window is open when the gate is switched off (test suite only) or the
     command's own window already ends before the cutoff.
 
     Raises:
         SystemExit: code 2 when the register refuses the command or the inputs
             needed to describe it cannot be read.
     """
+    holdout = getattr(args, "holdout", False)
     if not gate_enabled():
+        if holdout:
+            print("Portfolio error: --holdout needs the register", file=sys.stderr)
+            raise SystemExit(2)
         print(
             f"Warning: {GATE_ENV}=off - this portfolio run is neither gated nor recorded",
             file=sys.stderr,
         )
-        return None
+        return DataWindow()
     try:
         config, symbols = _describe(args)
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -61,19 +77,35 @@ def gate_portfolio_command(args: argparse.Namespace) -> str | None:
         )
         raise SystemExit(2) from None
     try:
-        trial, window = record_analysis(
-            args.research_id, config, symbols, args.note, reason=args.reason
-        )
+        if holdout:
+            cutoff = holdout_cutoff(args.research_id or "")
+            config["end_date"] = check_holdout_inputs(args.config, args.output, cutoff)
+            trial = register_holdout_look(
+                args.research_id, config, symbols, args.note, reason=args.reason
+            )
+            window = {"end_date": config["end_date"]}
+        else:
+            trial, window = record_analysis(
+                args.research_id, config, symbols, args.note, reason=args.reason
+            )
     except GateDenied as exc:
         print("Research gate refused the portfolio run:", file=sys.stderr)
         for denial in exc.denials:
             print(f"  - [{denial.code.value}] {denial.message}", file=sys.stderr)
         raise SystemExit(2) from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if not holdout:
+            raise
+        print(f"Portfolio error: the look was not counted: {error}", file=sys.stderr)
+        raise SystemExit(2) from None
     print(
         f"Research: recorded as {trial.trial_id} of {trial.strategy}; "
         f"data before {window['end_date']} (end exclusive)"
     )
-    return None if args.command == "swing-study" else window["end_date"]
+    if holdout:
+        print(f"Research: holdout look, trading from {cutoff}")
+        return DataWindow(window["end_date"], cutoff)
+    return DataWindow(None if args.command == "swing-study" else window["end_date"])
 
 
 def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
@@ -90,6 +122,22 @@ def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
             "prices_sha256": digest,
         }
         return described, _symbols(config)
+    if args.command == "select":
+        if args.output.exists():
+            raise ValueError(f"output already exists: {args.output}")
+        config = _read_json(args.config)
+        described = {
+            "analysis": "portfolio_select",
+            "timeframe": "DAY",
+            "config": _without_name(config),
+            **{
+                f"{name}_sha256": _file_digest(args.config.parent / config[name])
+                for name in ("prices", "signals", "exits", "benchmark")
+            },
+        }
+        # The universe holds thousands of names; the price digest pins them. The
+        # config's name must stay out: symbols are part of the fingerprint.
+        return described, ["UNIVERSE"]
     if args.command == "search":
         protocol = _read_json(args.protocol)
         base_path = args.protocol.parent / protocol["base_config"]
@@ -159,6 +207,7 @@ def clamp_prices(prices: pd.DataFrame, end_date: str | None) -> pd.DataFrame:
 
 
 __all__: Sequence[str] = (
+    "DataWindow",
     "add_research_arguments",
     "clamp_prices",
     "gate_portfolio_command",

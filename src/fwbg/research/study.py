@@ -41,6 +41,7 @@ from fwbg.research.repo import (
 )
 from fwbg.research.runs import (
     GateDenied,
+    pending_holdout_looks,
     record_stale,
     run_id_denials,
     running_duplicates,
@@ -86,12 +87,42 @@ def register_trial(
         raise GateDenied([denial]) from exc
 
 
+def register_holdout_look(
+    research_id: str,
+    config: Mapping[str, Any],
+    symbols: Sequence[str],
+    note: str,
+    *,
+    reason: str | None = None,
+) -> Trial:
+    """Count the card's holdout as looked at, before the caller reads any of it.
+
+    For registered runners that evaluate the holdout themselves; it takes no
+    metrics, so results still cannot be imported. A look that crashes later
+    stays counted: it may already have shown results.
+
+    Raises:
+        GateDenied: the register refused the look; nothing was recorded.
+    """
+    research_dir = get_research_dir(create=False)
+    request = _request(research_id, config, symbols, note, reason, holdout=True)
+    code = run_code({"git": get_git_info(source_dir())})
+    try:
+        with register_lock(research_dir):
+            return _record(research_dir, request, TrialStatus.OK, None, code, None)
+    except (OSError, CardError, LedgerError, PendingError, ResearchRepoError) as exc:
+        denial = Denial(DenialCode.REGISTER_UNREADABLE, f"research register: {exc}")
+        raise GateDenied([denial]) from exc
+
+
 def _request(
     research_id: str,
     config: Mapping[str, Any],
     symbols: Sequence[str],
     note: str,
     reason: str | None,
+    *,
+    holdout: bool = False,
 ) -> RunRequest:
     """The gate request for *config*, comparable with a CLI run's; raises :class:`GateDenied`."""
     end = config.get("end_date")
@@ -124,7 +155,7 @@ def _request(
         message = f"configuration cannot be prepared: {exc}"
         raise GateDenied([Denial(DenialCode.INVALID_CONFIG, message)]) from exc
     canonical = tuple(sorted({symbol.upper() for symbol in symbols}))
-    return RunRequest(research_id, metadata, canonical, note, reason, holdout=False)
+    return RunRequest(research_id, metadata, canonical, note, reason, holdout=holdout)
 
 
 def _run_id_denials(
@@ -157,6 +188,8 @@ def _record(
     if run_id is not None:
         denials += _run_id_denials(research_dir, run_id, trials)
     denials += running_duplicates(research_dir, decision.fingerprint, request.reason)
+    if request.holdout and not (request.reason and request.reason.strip()):
+        denials += pending_holdout_looks(research_dir, request.research_id)
     if denials:
         raise GateDenied(denials)
     assert (

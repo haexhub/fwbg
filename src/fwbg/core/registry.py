@@ -3,6 +3,7 @@
 Registries and decorators are owned by fwbg_sdk.
 This module adds discovery logic and getter functions with auto-loading.
 """
+
 from importlib.metadata import entry_points
 from typing import Dict, Type, TYPE_CHECKING
 import logging
@@ -54,11 +55,13 @@ BROKER_ADAPTER_REGISTRY: Dict[str, Type["BrokerAdapter"]] = {}
 
 def register_broker_adapter(name: str):
     """Decorator to register a broker adapter."""
+
     def decorator(cls):
         BROKER_ADAPTER_REGISTRY[name] = cls
         cls.adapter_type = name
         log.debug(f"Registered broker adapter: {name}")
         return cls
+
     return decorator
 
 
@@ -120,6 +123,7 @@ def _ensure_plugins_loaded():
         _plugins_fully_loaded = False
     try:
         from fwbg.pipeline.registry import get_registry
+
         registry = get_registry()
         registry.auto_discover()
         _plugins_fully_loaded = True
@@ -139,7 +143,7 @@ def get_indicator(name: str) -> Type["BaseIndicator"]:
 
 def get_exit_strategy(name: str) -> Type["BaseExitStrategy"]:
     """Get exit strategy class by name, auto-discovering if needed."""
-    if not EXIT_STRATEGY_REGISTRY:
+    if name not in EXIT_STRATEGY_REGISTRY:
         _ensure_plugins_loaded()
     if name not in EXIT_STRATEGY_REGISTRY:
         available = list(EXIT_STRATEGY_REGISTRY.keys())
@@ -149,7 +153,7 @@ def get_exit_strategy(name: str) -> Type["BaseExitStrategy"]:
 
 def get_exit_modifier(name: str) -> Type["BaseExitModifier"]:
     """Get exit modifier class by name, auto-discovering if needed."""
-    if not EXIT_MODIFIER_REGISTRY:
+    if name not in EXIT_MODIFIER_REGISTRY:
         _ensure_plugins_loaded()
     if name not in EXIT_MODIFIER_REGISTRY:
         available = list(EXIT_MODIFIER_REGISTRY.keys())
@@ -159,7 +163,7 @@ def get_exit_modifier(name: str) -> Type["BaseExitModifier"]:
 
 def get_entry_modifier(name: str) -> Type["BaseEntryModifier"]:
     """Get entry modifier class by name, auto-discovering if needed."""
-    if not ENTRY_MODIFIER_REGISTRY:
+    if name not in ENTRY_MODIFIER_REGISTRY:
         _ensure_plugins_loaded()
     if name not in ENTRY_MODIFIER_REGISTRY:
         available = list(ENTRY_MODIFIER_REGISTRY.keys())
@@ -179,7 +183,7 @@ def get_feature_selector(name: str) -> Type["BaseFeatureSelector"]:
 
 def get_preprocessor(name: str) -> Type["BasePreprocessor"]:
     """Get preprocessor class by name, auto-discovering if needed."""
-    if not PREPROCESSOR_REGISTRY:
+    if name not in PREPROCESSOR_REGISTRY:
         _ensure_plugins_loaded()
     if name not in PREPROCESSOR_REGISTRY:
         available = list(PREPROCESSOR_REGISTRY.keys())
@@ -227,7 +231,7 @@ def list_broker_adapters() -> list:
 
 def get_risk_manager(name: str) -> Type["BaseRiskManager"]:
     """Get risk manager class by name, auto-discovering if needed."""
-    if not RISK_MANAGER_REGISTRY:
+    if name not in RISK_MANAGER_REGISTRY:
         _ensure_plugins_loaded()
     if name not in RISK_MANAGER_REGISTRY:
         available = list(RISK_MANAGER_REGISTRY.keys())

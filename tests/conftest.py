@@ -2,9 +2,14 @@
 
 import glob
 import os
+import shutil
+import tempfile
 
 import numpy as np
 import pytest
+
+
+_test_home = None
 
 
 def pytest_configure(config):
@@ -22,6 +27,12 @@ def pytest_configure(config):
     fixture_ws = os.path.join(project_root, "tests", "_fixtures", "workspace")
     if os.path.isdir(fixture_ws):
         os.environ.setdefault("FWBG_WORKSPACE", fixture_ws)
+
+    # Plugins are also discovered in ~/.fwbg/plugins. An empty home keeps the
+    # developer's private plugins out of the suite, subprocesses included.
+    global _test_home
+    _test_home = tempfile.mkdtemp(prefix="fwbg-test-home-")
+    os.environ["HOME"] = _test_home
 
     # create_app() fails closed when no FWBG_API_KEY is set, and most API tests
     # build an app without one, so the dev bypass is set here — before any test
@@ -44,6 +55,11 @@ def pytest_configure(config):
             removed += 1
     if removed > 0:
         print(f"\n[conftest] {removed} stale Numba cache files removed")
+
+
+def pytest_unconfigure(config):
+    if _test_home is not None:
+        shutil.rmtree(_test_home, ignore_errors=True)
 
 
 @pytest.fixture

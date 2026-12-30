@@ -323,6 +323,47 @@ runs with transactions/signals/weights, candidate monthly returns, PBO matrices,
 `manifest.json` starts as `running` and becomes `complete` only after all outputs
 are written. A failed run's folder remains for audit and is never overwritten.
 
+## Selection from a stock universe
+
+`python -m fwbg.portfolio.cli select --config select.json --output DIR --research-id S-NNNN --note "..."`
+buys the `top_n` highest scores of a changing universe, long only. A week or month is decided on its last
+session and filled at the next close. Code outside the engine only produces the input files.
+
+| File | Header |
+|---|---|
+| prices | `date,symbol,close_total_return,close_raw,dollar_volume` |
+| signals | `known_date,symbol,score` |
+| exits | `symbol,last_date,final_return` (header only if there are none) |
+| benchmark | `date,close_total_return`; its dates are the calendar: every price date, and none after the last one |
+
+All settings are required:
+
+```json
+{"schema_version": 1, "name": "example", "base_currency": "USD",
+ "prices": "prices.csv", "signals": "signals.csv", "exits": "exits.csv", "benchmark": "benchmark.csv",
+ "rebalance": "monthly", "top_n": 30, "min_raw_price": 5, "min_dollar_volume": 1000000,
+ "one_way_cost_bps": 30, "min_fee": 1, "max_volume_share": 0.01, "initial_capital": 20000,
+ "missing_exit_return": -0.5, "random_draws": 200, "seed": 1,
+ "max_signal_age_days": 40, "max_gap_sessions": 5}
+```
+
+- A signal counts from the session after `known_date`, for `max_signal_age_days`.
+- `dollar_volume` is screened by the median of the last 20 sessions (at least 10 present).
+- An order is at most `max_volume_share` of that median and of the fill day's volume. What cannot be sold that day,
+  in full or in part (no price, or too little volume to cover its fee), is sold at the following closes until the
+  next decision.
+- A name that stays selected is not traded again. New names get equity / `top_n`.
+- A held name without a price leaves by its exit row (`final_return` relative to the last close), else after
+  `max_gap_sessions` sessions at `missing_exit_return`.
+- `results.json` compares with the benchmark held, all eligible names at equal weight (proportional costs
+  only) and random picks of the same size, volume class (when picked; another class only if that one has no
+  other free name) and turnover. They trade when the real selection does, or when a stand-in loses its price.
+- No tax, no short positions. A run sees only data before the card's cutoff.
+- `--holdout` is the card's one holdout look. It is counted before anything is evaluated, opens a new account at the first
+  rebalance on or after the cutoff (decided on the session before; in cash if nothing is eligible) and trades to the end
+  of the inputs. Earlier rows serve as history only. Faulty or too short inputs, and signals that make
+  nothing eligible in the whole window, are refused before the look is counted. A second look needs `--reason`.
+
 ## Verification
 
 ```bash

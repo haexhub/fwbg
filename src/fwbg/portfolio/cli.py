@@ -166,6 +166,17 @@ def main(argv: list[str] | None = None) -> None:
     search.add_argument("--protocol", type=Path, required=True)
     search.add_argument("--output", type=Path, required=True)
     add_research_arguments(search)
+    select = commands.add_parser(
+        "select", help="Trade the top-scored names of a changing stock universe"
+    )
+    select.add_argument("--config", type=Path, required=True)
+    select.add_argument("--output", type=Path, required=True)
+    add_research_arguments(select)
+    select.add_argument(
+        "--holdout",
+        action="store_true",
+        help="look at the card's holdout once: trade from its cutoff to the end of the inputs",
+    )
     swing = commands.add_parser(
         "swing-study", help="Run the frozen daily entry/exit study"
     )
@@ -181,9 +192,11 @@ def main(argv: list[str] | None = None) -> None:
         "--end", required=True, help="Exclusive end date; not later than today"
     )
     args = parser.parse_args(argv)
-    # run, search and swing-study evaluate strategies on price data: gate and record them first.
-    end_date = (
-        None if args.command == "download-example" else gate_portfolio_command(args)
+    # run, search, select and swing-study evaluate strategies on price data: gate and record them first.
+    end_date, holdout_start = (
+        (None, None)
+        if args.command == "download-example"
+        else gate_portfolio_command(args)
     )
     try:
         if args.command == "download-example":
@@ -193,6 +206,10 @@ def main(argv: list[str] | None = None) -> None:
             print(
                 f"Prepared {metadata['common_start']} to {metadata['common_end']} in {args.output}"
             )
+        elif args.command == "select":
+            from .selection_run import run_selection_experiment
+
+            run_selection_experiment(args.config, args.output, end_date, holdout_start)
         elif args.command == "swing-study":
             from .swing_study import run_swing_study
 
