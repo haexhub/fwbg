@@ -364,19 +364,22 @@ def _buy_and_hold(benchmark: np.ndarray, settings: SelectionSettings) -> np.ndar
     return capital - invested - fee + invested * benchmark / benchmark[0]
 
 
-def run_selection(
+def prepare_selection(
     prices: pd.DataFrame,
     signals: pd.DataFrame,
     exits: pd.DataFrame,
     benchmark: pd.Series,
     settings: SelectionSettings,
-) -> SelectionResult:
-    """Trade the selection and its comparators on the benchmark's calendar.
+    start: pd.Timestamp | None = None,
+) -> tuple[_Market, dict[int, tuple], int]:
+    """Check every input and return the market, its decisions and the first fill day.
 
-    ``signals`` holds known_date, symbol, score; ``exits`` holds symbol,
-    last_date, final_return relative to the last close. A held name without a
-    price leaves by its exit entry, else after ``max_gap_sessions`` sessions at
-    ``missing_exit_return``; neither rule looks at later prices.
+    Simulates nothing, so a holdout look can be checked before it is counted.
+    With ``start`` the account opens at the first rebalance on or after it, in
+    cash if nothing is eligible then: a gap in the signals must not shorten the
+    window. Signals that never make anything eligible there are refused, since
+    such a look would show nothing. Without ``start``, the account opens with
+    the first eligible signal.
     """
     settings.validate()
     validate_daily_index(benchmark.index, "benchmark")
@@ -412,12 +415,37 @@ def run_selection(
         },
     )
     decisions = _decisions(prices, signals, market, settings)
-    traded = {i: d for i, d in decisions.items() if d[0]}
+    if start is not None:
+        decisions = {i: d for i, d in decisions.items() if dates[i] >= start}
+    traded = [i for i, d in decisions.items() if d[0]]
     if not traded:
         raise ValueError("no eligible signal in any completed period")
-    start = min(traded)
-    decisions = {i: d for i, d in decisions.items() if i >= start}
+    first = min(traded if start is None else decisions)
+    return market, {i: d for i, d in decisions.items() if i >= first}, first
 
+
+def run_selection(
+    prices: pd.DataFrame,
+    signals: pd.DataFrame,
+    exits: pd.DataFrame,
+    benchmark: pd.Series,
+    settings: SelectionSettings,
+    *,
+    start: pd.Timestamp | None = None,
+) -> SelectionResult:
+    """Trade the selection and its comparators on the benchmark's calendar.
+
+    ``signals`` holds known_date, symbol, score; ``exits`` holds symbol,
+    last_date, final_return relative to the last close. A held name without a
+    price leaves by its exit entry, else after ``max_gap_sessions`` sessions at
+    ``missing_exit_return``; neither rule looks at later prices.
+
+    With ``start``, a new account opens at the first rebalance on or after that
+    day, decided on the session before; earlier rows are history only.
+    """
+    market, decisions, first = prepare_selection(
+        prices, signals, exits, benchmark, settings, start
+    )
     equity, trades, holdings, unrecorded = _simulate(
         market, decisions, lambda _i, ranked, _classes: ranked, settings, record=True
     )
@@ -429,7 +457,7 @@ def run_selection(
             for draw in range(settings.random_draws)
         ]
     )
-    index = dates[start - 1 :]
+    index = market.dates[first - 1 :]
     frame = pd.DataFrame(
         {
             "selection": equity,
@@ -437,7 +465,7 @@ def run_selection(
             "benchmark": np.concatenate(
                 [
                     [settings.initial_capital],
-                    _buy_and_hold(benchmark.to_numpy(float)[start:], settings),
+                    _buy_and_hold(benchmark.to_numpy(float)[first:], settings),
                 ]
             ),
             "cash": settings.initial_capital,

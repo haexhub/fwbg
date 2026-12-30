@@ -54,9 +54,11 @@ def step(before, after, on):
     return np.where(DATES < pd.Timestamp(on), before, after)
 
 
-def run(price_frame, signal_frame, exits=NO_EXITS, benchmark=FLAT, **changes):
+def run(
+    price_frame, signal_frame, exits=NO_EXITS, benchmark=FLAT, start=None, **changes
+):
     return run_selection(
-        price_frame, signal_frame, exits, benchmark, settings(**changes)
+        price_frame, signal_frame, exits, benchmark, settings(**changes), start=start
     )
 
 
@@ -370,3 +372,62 @@ def test_random_pick_trades_only_when_the_real_one_does():
     )
     assert len(result.trades) == 1
     assert result.random_final == pytest.approx(1000 / 1.01)
+
+
+def test_start_opens_a_new_account_with_the_decision_before_it():
+    frame = prices(
+        {"A": step(10, 20, "2024-02-15"), "B": step(10, 15, "2024-03-15")}, volume=1e9
+    )
+    ranks = signals(("2024-01-10", "A", 2), ("2024-02-20", "B", 3))
+    rising = pd.Series(np.linspace(100, 160, len(DATES)), index=DATES)
+    result = run(
+        frame,
+        ranks,
+        benchmark=rising,
+        start=pd.Timestamp("2024-03-01"),
+        one_way_cost_bps=100,
+    )
+    # The February trade and its doubling stay outside; 29 February decides, 1 March fills.
+    first = result.trades.iloc[0]
+    assert (first["symbol"], first["decision_date"], first["execution_date"]) == (
+        "B",
+        pd.Timestamp("2024-02-29"),
+        pd.Timestamp("2024-03-01"),
+    )
+    equity = result.equity
+    assert equity.index[0] == pd.Timestamp("2024-02-29")
+    assert (equity.iloc[0] == 1000.0).all()
+    assert equity["selection"].iloc[-1] == pytest.approx(1500 / 1.01)
+    growth = rising.iloc[-1] / rising["2024-03-01"]
+    assert equity["benchmark"].iloc[-1] == pytest.approx(1000 / 1.01 * growth)
+
+
+def test_start_between_rebalances_waits_for_the_next_one():
+    frame = prices({"A": np.full(len(DATES), 10.0)})
+    result = run(
+        frame, signals(("2024-01-10", "A", 1)), start=pd.Timestamp("2024-02-02")
+    )
+    assert result.trades["execution_date"].min() == pd.Timestamp("2024-03-01")
+
+
+def test_history_before_the_start_does_not_change_the_result():
+    names = {"A": np.full(len(DATES), 10.0), "B": step(10, 12, "2024-03-10")}
+    ranks = signals(("2024-02-20", "B", 3), ("2024-02-20", "A", 1))
+    earlier = pd.concat([signals(("2024-01-10", "A", 9)), ranks], ignore_index=True)
+    start = pd.Timestamp("2024-03-01")
+    one, two = (run(prices(names), s, start=start) for s in (ranks, earlier))
+    pd.testing.assert_frame_equal(one.equity, two.equity)
+    pd.testing.assert_frame_equal(one.trades, two.trades)
+
+
+def test_start_holds_cash_until_a_signal_is_eligible():
+    frame = prices({"A": np.full(len(DATES), 10.0)})
+    ranks = signals(("2024-02-20", "A", 1))
+    rising = pd.Series(np.linspace(100, 160, len(DATES)), index=DATES)
+    result = run(frame, ranks, benchmark=rising, start=pd.Timestamp("2024-02-01"))
+    assert result.equity.index[0] == pd.Timestamp("2024-01-31")
+    assert (result.equity["selection"][:"2024-02-29"] == 1000.0).all()
+    assert result.trades["execution_date"].min() == pd.Timestamp("2024-03-01")
+    # The benchmark is bought at the start, not when the signals begin.
+    growth = rising["2024-02-29"] / rising["2024-02-01"]
+    assert result.equity["benchmark"]["2024-02-29"] == pytest.approx(1000 * growth)

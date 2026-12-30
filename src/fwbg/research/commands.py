@@ -33,7 +33,13 @@ from fwbg.research.card import (
     write_card,
 )
 from fwbg.research.gate import criteria_denials
-from fwbg.research.ledger import LEDGER_FILENAME, Trial, TrialKind, TrialStatus, read_trials
+from fwbg.research.ledger import (
+    LEDGER_FILENAME,
+    Trial,
+    TrialKind,
+    TrialStatus,
+    read_trials,
+)
 from fwbg.research.pending import live_runs, read_pending, recover_stale
 from fwbg.research.repo import (
     CRITERIA_TEMPLATE,
@@ -108,9 +114,13 @@ def new_card(
         raise CommandInputError(f"holdout cutoff {holdout_cutoff} lies in the future")
     for text, what in ((hypothesis, "hypothesis"), (mechanism, "mechanism")):
         if text is not None and _HEADING_LINE.search(text):
-            raise CommandInputError(f"{what} must not contain '#' or '##' heading lines")
+            raise CommandInputError(
+                f"{what} must not contain '#' or '##' heading lines"
+            )
     frozen = validate_criteria({**_template(research_dir), **(criteria or {})})
-    body = _BODY.format(hypothesis=hypothesis or _PLACEHOLDER, mechanism=mechanism or _PLACEHOLDER)
+    body = _BODY.format(
+        hypothesis=hypothesis or _PLACEHOLDER, mechanism=mechanism or _PLACEHOLDER
+    )
     with register_lock(research_dir):
         card = ResearchCard(
             id=next_card_id(research_dir, read_trials(research_dir / LEDGER_FILENAME)),
@@ -131,7 +141,11 @@ def new_card(
 
 
 def amend_criteria(
-    research_dir: Path, card_id: str, changes: Mapping[str, float], reason: str, today: date
+    research_dir: Path,
+    card_id: str,
+    changes: Mapping[str, float],
+    reason: str,
+    today: date,
 ) -> ResearchCard:
     """Change success criteria and record the change as an amendment."""
     _one_line(reason, "reason")
@@ -141,7 +155,11 @@ def amend_criteria(
         card = _require(research_dir, card_id)
         if card.status is not Status.ACTIVE:
             raise CommandError(f"{card_id} is {card.status.value}; reopen it first")
-        own = [t for t in read_trials(research_dir / LEDGER_FILENAME) if t.strategy == card_id]
+        own = [
+            t
+            for t in read_trials(research_dir / LEDGER_FILENAME)
+            if t.strategy == card_id
+        ]
         if criteria_denials(card, own):
             raise CommandError(
                 f"the criteria of {card_id} do not match its recorded registration and "
@@ -181,31 +199,41 @@ def write_verdict(
     if actor is not None:
         _one_line(actor, "actor")
     if status not in VERDICT_STATUSES:
-        raise CommandInputError(f"a verdict sets parked, rejected or candidate, not {status.value}")
+        raise CommandInputError(
+            f"a verdict sets parked, rejected or candidate, not {status.value}"
+        )
     with register_lock(research_dir):
         # Committed on its own, so a refused verdict leaves no recovered trial uncommitted.
         if recover_stale(research_dir):
             try:
-                commit_register(research_dir, REGISTER_PATHS, "trial: record interrupted runs")
+                commit_register(
+                    research_dir, REGISTER_PATHS, "trial: record interrupted runs"
+                )
             except ResearchRepoError as exc:
                 # The verdict's own commit stages the recovered trials again.
                 log.warning("recovered runs not committed: %s", exc)
         card = _require(research_dir, card_id)
         if card.status is not Status.ACTIVE:
-            raise CommandError(f"{card_id} is {card.status.value}; reopen it before a new verdict")
+            raise CommandError(
+                f"{card_id} is {card.status.value}; reopen it before a new verdict"
+            )
         live = {run.run_id for run in live_runs(research_dir, card_id)}
         pending = read_pending(research_dir)
         own = [run.run_id for run in pending if run.trial.strategy == card_id]
         if live:
             names = ", ".join(sorted(live))
-            raise CommandError(f"{card_id} has runs in progress ({names}); wait for them")
+            raise CommandError(
+                f"{card_id} has runs in progress ({names}); wait for them"
+            )
         if own:
             names = ", ".join(own)
             raise CommandError(
                 f"{card_id} has runs that could not be recorded ({names}); see the warning above"
             )
         trials = read_trials(research_dir / LEDGER_FILENAME)
-        unrankable = unrankable_configs(research_dir, [t for t in trials if t.strategy == card_id])
+        unrankable = unrankable_configs(
+            research_dir, [t for t in trials if t.strategy == card_id]
+        )
         entry = verdict_entry(
             card,
             trials,
@@ -217,14 +245,21 @@ def write_verdict(
             actor=actor,
             unrankable=unrankable,
         )
-        updated = replace(card, status=status, body=add_section_entry(card.body, "Verdict", entry))
+        updated = replace(
+            card, status=status, body=add_section_entry(card.body, "Verdict", entry)
+        )
         replace_card(research_dir, updated)
         _commit(research_dir, card_id, f"research: verdict {card_id} {status.value}")
     return updated
 
 
 def reopen(
-    research_dir: Path, card_id: str, reason: str, today: date, *, actor: str | None = None
+    research_dir: Path,
+    card_id: str,
+    reason: str,
+    today: date,
+    *,
+    actor: str | None = None,
 ) -> ResearchCard:
     """Turn a parked, rejected or candidate card active again, recording why (and who, if given)."""
     _one_line(reason, "reason")
@@ -237,7 +272,9 @@ def reopen(
                 f"{card_id} is {card.status.value}; only parked, rejected or candidate reopen"
             )
         by = f" by {actor}" if actor is not None else ""
-        entry = f"- {today.isoformat()}: reopened from {card.status.value}{by}: {reason}"
+        entry = (
+            f"- {today.isoformat()}: reopened from {card.status.value}{by}: {reason}"
+        )
         body = add_section_entry(card.body, "History", entry, before=("Verdict",))
         updated = replace(card, status=Status.ACTIVE, body=body)
         replace_card(research_dir, updated)
@@ -338,9 +375,15 @@ def _holdout_lines(card: ResearchCard, own: Sequence[Trial]) -> list[str]:
         if trial.kind is not TrialKind.HOLDOUT:
             continue
         end = trial.window.get("end") or "open"
-        head = f"Holdout result {trial.trial_id} (holdout {trial.holdout_cutoff}..{end})"
+        head = (
+            f"Holdout result {trial.trial_id} (holdout {trial.holdout_cutoff}..{end})"
+        )
         if trial.status is not TrialStatus.OK:
             lines.append(f"{head}: failed, no symbol evaluated.")
+            continue
+        if not trial.metrics:
+            # `portfolio.cli select` counts its look before it runs
+            lines.append(f"{head}: no metrics in the register; see the run's output.")
             continue
         head += f", checked against the current criteria ({_criteria_version(card)})"
         if trial.criteria_hash != card.criteria_hash:

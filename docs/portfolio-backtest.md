@@ -358,7 +358,11 @@ All settings are required:
 - `results.json` compares with the benchmark held, all eligible names at equal weight (proportional costs
   only) and random picks of the same size, volume class (when picked; another class only if that one has no
   other free name) and turnover. They trade when the real selection does, or when a stand-in loses its price.
-- No tax, no short positions, no holdout look yet: the run sees only data before the card's cutoff.
+- No tax, no short positions. A run sees only data before the card's cutoff.
+- `--holdout` is the card's one holdout look. It is counted before anything is evaluated, opens a new account at the first
+  rebalance on or after the cutoff (decided on the session before; in cash if nothing is eligible) and trades to the end
+  of the inputs. Earlier rows serve as history only. Faulty or too short inputs, and signals that make
+  nothing eligible in the whole window, are refused before the look is counted. A second look needs `--reason`.
 
 ## Verification
 
