@@ -253,6 +253,7 @@ def _simulate(
             ranked, classes, limits = decisions[i]
             target = choose(i, ranked, classes)
             leaving = {j: i for j in held if j not in target}
+        # what cannot be sold today, in full or in part, stays for the next close
         for j, rebalance in list(leaving.items()):
             if j not in held:
                 del leaving[j]
@@ -261,12 +262,11 @@ def _simulate(
             fee = max(settings.min_fee, notional * rate)
             if notional <= fee:
                 continue  # nothing worth selling today: try the next close
-            del leaving[j]
             cash += notional - fee
             held[j][0] -= notional
             note(i, j, -notional, fee, rebalance)
             if held[j][0] <= 1e-9:
-                del held[j]
+                del held[j], leaving[j]
         if i in decisions:
             size = (cash + sum(p[0] for p in held.values())) / settings.top_n
             names = [
@@ -293,8 +293,11 @@ def _simulate(
     return np.array(equity), trades, holdings, unrecorded
 
 
-def _shadow(settings: SelectionSettings, draw: int):
-    """A random pick that changes when the real selection changes.
+def _shadow(settings: SelectionSettings, draw: int, total: np.ndarray):
+    """A random pick that changes when the real selection changes or it loses its price.
+
+    Dropping out of the signals or filters alone does not force a trade; the real
+    selection has no such extra turnover either.
 
     The volume class is matched when a name is picked, not again while it is kept.
     A class without another free name is replaced by any other one.
@@ -302,10 +305,10 @@ def _shadow(settings: SelectionSettings, draw: int):
     rng = np.random.default_rng([settings.seed, draw])
     shadows: dict[int, int] = {}
 
-    def choose(_i, ranked, classes):
+    def choose(i, ranked, classes):
         released = set()
         for name in list(shadows):
-            if name not in ranked or shadows[name] not in classes:
+            if name not in ranked or not np.isfinite(total[i - 1, shadows[name]]):
                 released.add(shadows.pop(name))
         for name in ranked:
             if name in shadows:
@@ -388,6 +391,10 @@ def run_selection(
         raise ValueError(
             "prices hold days that are missing from the benchmark calendar"
         )
+    if prices["date"].max() < dates[-1]:
+        raise ValueError(
+            "the benchmark runs past the last price; every holding would seem to vanish"
+        )
     column = {symbol: j for j, symbol in enumerate(symbols)}
     known_exits = exits[exits["symbol"].isin(column)]
     market = _Market(
@@ -416,7 +423,9 @@ def run_selection(
     )
     random_final = np.array(
         [
-            _simulate(market, decisions, _shadow(settings, draw), settings)[0][-1]
+            _simulate(
+                market, decisions, _shadow(settings, draw, market.total), settings
+            )[0][-1]
             for draw in range(settings.random_draws)
         ]
     )

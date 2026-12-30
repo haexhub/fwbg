@@ -91,6 +91,8 @@ def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
         }
         return described, _symbols(config)
     if args.command == "select":
+        if args.output.exists():
+            raise ValueError(f"output already exists: {args.output}")
         config = _read_json(args.config)
         described = {
             "analysis": "portfolio_select",
