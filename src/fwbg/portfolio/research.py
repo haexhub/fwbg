@@ -22,11 +22,11 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 
-from fwbg.research.analysis import record_analysis
+from fwbg.research.analysis import holdout_cutoff, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
 from fwbg.research.study import register_holdout_look
 
-from .selection_run import load_selection_config
+from .selection_run import check_holdout_inputs
 
 
 class DataWindow(NamedTuple):
@@ -78,6 +78,8 @@ def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
         raise SystemExit(2) from None
     try:
         if holdout:
+            cutoff = holdout_cutoff(args.research_id or "")
+            config["end_date"] = check_holdout_inputs(args.config, args.output, cutoff)
             trial = register_holdout_look(
                 args.research_id, config, symbols, args.note, reason=args.reason
             )
@@ -91,12 +93,16 @@ def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
         for denial in exc.denials:
             print(f"  - [{denial.code.value}] {denial.message}", file=sys.stderr)
         raise SystemExit(2) from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if not holdout:
+            raise
+        print(f"Portfolio error: the look was not counted: {error}", file=sys.stderr)
+        raise SystemExit(2) from None
     print(
         f"Research: recorded as {trial.trial_id} of {trial.strategy}; "
         f"data before {window['end_date']} (end exclusive)"
     )
     if holdout:
-        cutoff = trial.holdout_cutoff.isoformat()
         print(f"Research: holdout look, trading from {cutoff}")
         return DataWindow(window["end_date"], cutoff)
     return DataWindow(None if args.command == "swing-study" else window["end_date"])
@@ -129,11 +135,6 @@ def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
                 for name in ("prices", "signals", "exits", "benchmark")
             },
         }
-        if args.holdout:
-            load_selection_config(args.config)  # a bad config must not use up the look
-            described["end_date"] = _calendar_end(
-                args.config.parent / config["benchmark"]
-            )
         # The universe holds thousands of names; the price digest pins them. The
         # config's name must stay out: symbols are part of the fingerprint.
         return described, ["UNIVERSE"]
@@ -186,11 +187,6 @@ def _symbols(config: Mapping[str, Any]) -> list[str]:
     if not isinstance(weights, Mapping):
         raise ValueError("weights must be an object mapping assets to weights")
     return [str(asset) for asset in weights]
-
-
-def _calendar_end(path: Path) -> object:
-    """The day after the calendar's last date; reads no value of the holdout."""
-    return _day_after(str(pd.read_csv(path, usecols=["date"])["date"].max()))
 
 
 def _day_after(value: object) -> object:

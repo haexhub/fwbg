@@ -99,7 +99,7 @@ def record_analysis(
         raise GateDenied([Denial(DenialCode.MISSING_RESEARCH_ID, message)])
     config = dict(config)
     if "end_date" not in config:
-        config["end_date"] = _holdout_cutoff(research_id)
+        config["end_date"] = holdout_cutoff(research_id)
     window = {"start_date": config.get("start_date"), "end_date": config["end_date"]}
     reports = None
     if event_reports is not None:
@@ -117,7 +117,7 @@ def record_analysis(
     return trial, window
 
 
-def _holdout_cutoff(research_id: str) -> str:
+def holdout_cutoff(research_id: str) -> str:
     """The card's holdout cutoff as YYYY-MM-DD; raises GateDenied without a readable card."""
     try:
         card = None

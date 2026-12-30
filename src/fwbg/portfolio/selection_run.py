@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,12 @@ import pandas as pd
 from .data import file_fingerprint
 from .engine import summarize
 from .robustness import _check_series, monthly_returns
-from .selection import PRICE_COLUMNS, SelectionSettings, run_selection
+from .selection import (
+    PRICE_COLUMNS,
+    SelectionSettings,
+    prepare_selection,
+    run_selection,
+)
 
 INPUTS = ("prices", "signals", "exits", "benchmark")
 
@@ -53,6 +59,44 @@ def _read_long(path: Path, date: str, columns: list[str], end_date: str | None):
     return frame
 
 
+def _load_inputs(config_path: Path, config: dict, end_date: str | None) -> tuple:
+    """Prices, signals, exits and benchmark, without rows from ``end_date`` on."""
+    paths = {name: config_path.parent / config[name] for name in INPUTS}
+    prices = _read_long(paths["prices"], "date", PRICE_COLUMNS, end_date)
+    signals = _read_long(
+        paths["signals"], "known_date", ["known_date", "symbol", "score"], end_date
+    )
+    exits = _read_long(
+        paths["exits"], "last_date", ["symbol", "last_date", "final_return"], end_date
+    )
+    benchmark = (
+        _read_long(paths["benchmark"], "date", ["date", "close_total_return"], end_date)
+        .set_index("date")["close_total_return"]
+        .astype(float)
+    )
+    return prices, signals, exits, benchmark
+
+
+def check_holdout_inputs(config_path: Path, output: Path, cutoff: str) -> str:
+    """Refuse a holdout look that could not finish; return its exclusive end date.
+
+    A look is counted before it runs, so whatever can be refused must be refused
+    here. Nothing is simulated, and an error names only a fault of the inputs.
+    """
+    config, settings = load_selection_config(config_path)
+    prices, signals, exits, benchmark = _load_inputs(config_path, config, None)
+    dates = benchmark.index
+    _, _, first = prepare_selection(
+        prices, signals, exits, benchmark, settings, pd.Timestamp(cutoff)
+    )
+    if len(dates) - first < 2:
+        raise ValueError("the holdout needs two sessions from its first rebalance on")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if not os.access(output.parent, os.W_OK):
+        raise ValueError(f"cannot write to {output.parent}")
+    return str((dates[-1] + pd.Timedelta(days=1)).date())
+
+
 def run_selection_experiment(
     config_path: Path,
     output: Path,
@@ -70,18 +114,7 @@ def run_selection_experiment(
         raise ValueError(f"output already exists: {output}")
     config, settings = load_selection_config(config_path)
     paths = {name: config_path.parent / config[name] for name in INPUTS}
-    prices = _read_long(paths["prices"], "date", PRICE_COLUMNS, end_date)
-    signals = _read_long(
-        paths["signals"], "known_date", ["known_date", "symbol", "score"], end_date
-    )
-    exits = _read_long(
-        paths["exits"], "last_date", ["symbol", "last_date", "final_return"], end_date
-    )
-    benchmark = (
-        _read_long(paths["benchmark"], "date", ["date", "close_total_return"], end_date)
-        .set_index("date")["close_total_return"]
-        .astype(float)
-    )
+    prices, signals, exits, benchmark = _load_inputs(config_path, config, end_date)
     start = None if holdout_start is None else pd.Timestamp(holdout_start)
     result = run_selection(prices, signals, exits, benchmark, settings, start=start)
 

@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 
 from fwbg.portfolio import cli
+from fwbg.research.card import load_card
+from fwbg.research.commands import _holdout_lines
 from fwbg.research.ledger import LEDGER_FILENAME, TrialKind, read_trials
 from fwbg.research.runs import GATE_ENV
 
@@ -351,15 +353,56 @@ def test_select_holdout_is_allowed_after_iterations_but_only_once(
     assert kinds == [TrialKind.ITERATION, TrialKind.HOLDOUT, TrialKind.HOLDOUT]
 
 
-def test_select_holdout_needs_data_after_the_cutoff(tmp_path, gated, capsys):
+def keep_rows(tmp_path, name, column, last):
+    frame = pd.read_csv(tmp_path / name, keep_default_na=False)
+    frame[frame[column] <= last].to_csv(tmp_path / name, index=False)
+
+
+@pytest.mark.parametrize(
+    ("ends", "message"),
+    [
+        ({"prices.csv": CUTOFF, "benchmark.csv": CUTOFF}, "no eligible signal"),
+        ({"prices.csv": "2025-05-01", "benchmark.csv": "2025-05-01"}, "two sessions"),
+        ({"prices.csv": "2025-11-28"}, "benchmark runs past the last price"),
+        ({"benchmark.csv": "2025-06-30"}, "missing from the benchmark calendar"),
+    ],
+)
+def test_unusable_inputs_do_not_use_up_the_look(tmp_path, gated, capsys, ends, message):
     path = write_select_inputs(tmp_path)
-    for name in ("prices.csv", "benchmark.csv"):
-        frame = pd.read_csv(tmp_path / name, keep_default_na=False)
-        frame[frame["date"] < CUTOFF].to_csv(tmp_path / name, index=False)
+    for name, last in ends.items():
+        keep_rows(tmp_path, name, "date", last)
+    with pytest.raises(SystemExit) as exc:
+        select(path, tmp_path / "out", *LOOK)
+    assert exc.value.code == 2 and message in capsys.readouterr().err
+    assert not read_trials(gated / LEDGER_FILENAME)
+
+
+def test_an_empty_date_does_not_use_up_the_look(tmp_path, gated, capsys):
+    path = write_select_inputs(tmp_path)
+    file = tmp_path / "benchmark.csv"
+    file.write_text(file.read_text().replace("2025-12-31,", ","))
     with pytest.raises(SystemExit):
         select(path, tmp_path / "out", *LOOK)
-    assert "invalid_window" in capsys.readouterr().err
+    assert "benchmark.csv line" in capsys.readouterr().err
     assert not read_trials(gated / LEDGER_FILENAME)
+
+
+def test_the_look_ends_with_the_calendar_whatever_the_date_format(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    for name in ("prices.csv", "benchmark.csv"):
+        file = tmp_path / name
+        file.write_text(file.read_text().replace("2025-09-", "2025-9-"))
+    select(path, tmp_path / "out", *LOOK)
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.window["end"] == "2026-01-01"
+
+
+def test_verdict_says_that_a_select_look_stored_no_metrics(tmp_path, gated):
+    path = write_select_inputs(tmp_path)
+    select(path, tmp_path / "out", *LOOK)
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    [line] = _holdout_lines(load_card(gated, "S-0007"), [trial])
+    assert "no metrics in the register" in line and "criteria" not in line
 
 
 def test_a_bad_config_does_not_use_up_the_holdout_look(tmp_path, gated):

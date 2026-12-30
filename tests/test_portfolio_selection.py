@@ -418,3 +418,16 @@ def test_history_before_the_start_does_not_change_the_result():
     one, two = (run(prices(names), s, start=start) for s in (ranks, earlier))
     pd.testing.assert_frame_equal(one.equity, two.equity)
     pd.testing.assert_frame_equal(one.trades, two.trades)
+
+
+def test_start_holds_cash_until_a_signal_is_eligible():
+    frame = prices({"A": np.full(len(DATES), 10.0)})
+    ranks = signals(("2024-02-20", "A", 1))
+    rising = pd.Series(np.linspace(100, 160, len(DATES)), index=DATES)
+    result = run(frame, ranks, benchmark=rising, start=pd.Timestamp("2024-02-01"))
+    assert result.equity.index[0] == pd.Timestamp("2024-01-31")
+    assert (result.equity["selection"][:"2024-02-29"] == 1000.0).all()
+    assert result.trades["execution_date"].min() == pd.Timestamp("2024-03-01")
+    # The benchmark is bought at the start, not when the signals begin.
+    growth = rising["2024-02-29"] / rising["2024-02-01"]
+    assert result.equity["benchmark"]["2024-02-29"] == pytest.approx(1000 * growth)

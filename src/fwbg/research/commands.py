@@ -342,6 +342,10 @@ def _holdout_lines(card: ResearchCard, own: Sequence[Trial]) -> list[str]:
         if trial.status is not TrialStatus.OK:
             lines.append(f"{head}: failed, no symbol evaluated.")
             continue
+        if not trial.metrics:
+            # `portfolio.cli select` counts its look before it runs
+            lines.append(f"{head}: no metrics in the register; see the run's output.")
+            continue
         head += f", checked against the current criteria ({_criteria_version(card)})"
         if trial.criteria_hash != card.criteria_hash:
             head += " (criteria changed since this look)"
