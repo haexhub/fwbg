@@ -4,18 +4,32 @@ import argparse
 import os
 import sys
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from fwbg_sdk.enums import Timeframe
 
+from fwbg.cli._analyze_phases import (
+    PhaseStudy,
+    _file_symbol,
+    _file_timeframe,
+    _phase_file_problem,
+    _study_name,
+    _write_quiet_report,
+)
 from fwbg.core.config import StrategyConfig
+from fwbg.data import config as data_config
+from fwbg.exploration.channel import ChannelStudy
 from fwbg.exploration.events import EventStudy
 from fwbg.exploration.exit_analyzer import (
     analyze_asset,
     format_terminal_output,
     write_json,
 )
-from fwbg.data import config as data_config
+from fwbg.exploration.phase_filter import PhaseFilterStudy
+from fwbg.exploration.quiet import QuietStudy
+from fwbg.exploration.swing_range import SwingRangeStudy
+from fwbg.exploration.triangle import TriangleStudy
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
 
@@ -35,7 +49,11 @@ Examples:
         """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("asset", nargs="?", help="Asset file (e.g. BRENT_HOUR.csv)")
+    parser.add_argument(
+        "asset",
+        nargs="*",
+        help="Asset file (e.g. BRENT_HOUR.csv); several only for a quiet-phase study",
+    )
     parser.add_argument(
         "--asset-class",
         help="Analyze all assets of a class (FOREX, INDEX, COMMODITY, CRYPTO)",
@@ -74,6 +92,52 @@ Examples:
         action="store_true",
         help="Also simulate one re-entry after a later close recovers the original fill",
     )
+    quiet = parser.add_argument_group("quiet-phase study")
+    quiet.add_argument(
+        "--quiet-split",
+        metavar="YYYY-MM-DD",
+        help="Study sideways phases of all assets together; confirmation starts here",
+    )
+    quiet.add_argument(
+        "--quiet-extend",
+        type=float,
+        metavar="FACTOR",
+        help="Grow each phase to the left within this multiple of its range",
+    )
+    quiet.add_argument(
+        "--quiet-rank",
+        type=float,
+        help="Share of the narrowest recent windows that count as quiet (default: 0.2)",
+    )
+    quiet.add_argument(
+        "--quiet-tests",
+        type=int,
+        help="Tests in the whole family, earlier studies included "
+        "(default: 21 with --channel, else 16)",
+    )
+    quiet.add_argument(
+        "--swing-range",
+        action="store_true",
+        help="Study wide ranges with completed and failed breaks instead of quiet phases",
+    )
+    quiet.add_argument(
+        "--phase-filter",
+        action="store_true",
+        help="Train a walk-forward filter for phases before large moves instead",
+    )
+    quiet.add_argument(
+        "--triangle",
+        action="store_true",
+        help="Study breaks of converging triangles instead of quiet phases",
+    )
+    quiet.add_argument(
+        "--channel",
+        action="store_true",
+        help="Study breaks of parallel channels instead of quiet phases",
+    )
+    quiet.add_argument(
+        "--resample", metavar="TIMEFRAME", help="Build bars of this timeframe first"
+    )
     group = parser.add_argument_group("research register")
     group.add_argument(
         "--research-id", metavar="S-NNNN", help="research card the analysis serves"
@@ -101,6 +165,68 @@ Examples:
     ):
         parser.error("event options require --event-lookback")
 
+    quiet_study: PhaseStudy | None = None
+    if args.quiet_split is not None:
+        if study is not None:
+            parser.error("--quiet-split and --event-lookback are separate studies")
+        if args.max_bars < 1:
+            parser.error("--max-bars must be positive")
+        try:
+            if date.fromisoformat(args.quiet_split).isoformat() != args.quiet_split:
+                raise ValueError("--quiet-split takes a date as YYYY-MM-DD")
+            tests = args.quiet_tests
+            if tests is None:
+                # Seven questions on each of three timeframes, else 16.
+                tests = 21 if args.channel else 16
+            family = {"tests": tests}
+            rank = {} if args.quiet_rank is None else {"quiet_rank": args.quiet_rank}
+            others = [
+                args.swing_range,
+                args.phase_filter,
+                args.triangle,
+                args.channel,
+            ]
+            if any(others) and (rank or args.quiet_extend is not None):
+                raise ValueError(
+                    "--quiet-rank and --quiet-extend apply to quiet phases only"
+                )
+            if rank and not 0 < args.quiet_rank <= 1:
+                raise ValueError("--quiet-rank is a share above 0 and at most 1")
+            if sum(others) > 1:
+                raise ValueError(
+                    "--swing-range, --phase-filter, --triangle and --channel are "
+                    "separate studies"
+                )
+            if args.phase_filter:
+                quiet_study = PhaseFilterStudy(args.quiet_split, **family)
+            elif args.swing_range:
+                quiet_study = SwingRangeStudy(args.quiet_split, **family)
+            elif args.triangle:
+                quiet_study = TriangleStudy(args.quiet_split, **family)
+            elif args.channel:
+                quiet_study = ChannelStudy(args.quiet_split, **family)
+            else:
+                quiet_study = QuietStudy(
+                    args.quiet_split, extend=args.quiet_extend, **rank, **family
+                )
+            if args.resample:
+                args.resample = Timeframe.from_str(args.resample).canonical
+        except ValueError as exc:
+            parser.error(str(exc))
+    elif (
+        args.resample
+        or args.swing_range
+        or args.phase_filter
+        or args.triangle
+        or args.channel
+        or args.quiet_extend is not None
+        or args.quiet_rank is not None
+        or args.quiet_tests is not None
+    ):
+        parser.error("the options of the quiet-phase study require --quiet-split")
+    elif len(args.asset) > 1:
+        parser.error("several assets require --quiet-split")
+
     if args.output_dir is None:
         from fwbg.results.storage import RESULTS_BASE_PATH
 
@@ -125,7 +251,15 @@ Examples:
         )
 
     data_config.use_data_path(strategy.datasource, args.data_path)
-    files = _resolve_files(args.asset, args.asset_class, timeframe)
+    files = [
+        path
+        for asset in args.asset or [None]
+        for path in _resolve_files(asset, args.asset_class, timeframe)
+    ]
+    if quiet_study is not None:
+        problem = _phase_file_problem(files, args.resample)
+        if problem:
+            parser.error(problem)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
     if gate_enabled():
         if not args.research_id:
@@ -142,6 +276,21 @@ Examples:
             data_path=os.path.abspath(args.data_path) if args.data_path else None,
             **window,
         )
+        if quiet_study is not None:
+            config.pop("exit_strategies")
+            config.update(analysis=_study_name(quiet_study), study=asdict(quiet_study))
+            config["timeframe"] = args.resample or config["timeframe"]
+
+            def produce_quiet(output: Path, allowed: dict[str, str | None]) -> None:
+                _write_quiet_report(files, output, quiet_study, args, allowed)
+
+            _record_analysis(
+                args,
+                config,
+                files,
+                event_reports=(Path(args.output_dir), produce_quiet),
+            )
+            return
         if study is not None:
             config.pop("exit_strategies")
             config.update(analysis="range_breakout", event=asdict(study), atr_period=14)
@@ -168,6 +317,9 @@ Examples:
             file=sys.stderr,
         )
     os.makedirs(args.output_dir, exist_ok=True)
+    if quiet_study is not None:
+        _write_quiet_report(files, Path(args.output_dir), quiet_study, args, window)
+        return
 
     _write_reports(
         files,
@@ -236,15 +388,6 @@ def _record_analysis(args, config, files, *, event_reports=None):
         f"data before {window['end_date']} (end exclusive)"
     )
     return trial, window
-
-
-def _file_symbol(path):
-    return os.path.basename(path).removesuffix(".csv").partition("_")[0].upper()
-
-
-def _file_timeframe(path, default):
-    """The timeframe a ``SYMBOL_TIMEFRAME.csv`` file name states, else *default*."""
-    return os.path.basename(path).removesuffix(".csv").partition("_")[2] or default
 
 
 def _exit_strategy(strategy, default_name, default_params):

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from fwbg.cli._analyze import run_analyze
+from fwbg.cli._analyze_phases import _phase_file_problem
 from fwbg.exploration.exit_analyzer import analyze_asset
 from fwbg.research.ledger import LEDGER_FILENAME, TrialKind, read_trials
 from fwbg.research.runs import GATE_ENV
@@ -214,3 +215,166 @@ def test_event_failure_is_recorded_without_overwrite(tmp_path, gated, collision)
     assert read_pending(gated) == []
     if collision:
         assert report.read_text() == "other register"
+
+
+@pytest.mark.parametrize(
+    "extra,name",
+    [
+        ([], "quiet_phase"),
+        (["--swing-range"], "swing_range"),
+        (["--triangle"], "triangle"),
+        (["--channel"], "channel"),
+    ],
+)
+def test_phase_study_is_one_trial_over_all_assets_before_the_cutoff(
+    tmp_path, gated, extra, name
+):
+    files = [tmp_path / "EURUSD_HOUR.csv", tmp_path / "GBPUSD_HOUR.csv"]
+    for path in files:
+        write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            *map(str, files),
+            *extra,
+            "--quiet-split",
+            "2025-01-01",
+            "--resample",
+            "HOUR_4",
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+            "--research-id",
+            "S-0007",
+            "--note",
+            "quiet phases",
+        ]
+    )
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.window == {"start": None, "end": CUTOFF}
+    report = tmp_path / "out" / "S-0007" / trial.trial_id / f"{name}.json"
+    result = json.loads(report.read_text(encoding="utf-8"))
+    assert result["symbols"] == ["EURUSD", "GBPUSD"]
+    assert result["window"]["end"] == CUTOFF
+    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    config = json.loads(stored.read_text(encoding="utf-8"))
+    assert config["symbols"] == ["EURUSD", "GBPUSD"]
+    assert config["strategy"]["analysis"] == name
+    assert config["strategy"]["timeframe"] == "HOUR_4"
+    assert config["strategy"]["study"]["split"] == "2025-01-01"
+
+
+@pytest.mark.parametrize(
+    "extra", [["other.csv"], ["--resample", "HOUR_4"], ["--quiet-split", "soon"]]
+)
+def test_quiet_options_are_checked_before_anything_is_recorded(tmp_path, gated, extra):
+    with pytest.raises(SystemExit) as exc:
+        analyze(tmp_path, *extra, "--research-id", "S-0007", "--note", "x")
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
+
+
+PHASE = ["--quiet-split", "2025-01-01", "--research-id", "S-0007", "--note", "x"]
+
+
+@pytest.mark.parametrize(
+    "names,extra",
+    [
+        (["EURUSD_HOUR", "EURUSD_HOUR_4"], ["--resample", "HOUR_4"]),
+        (["EURUSD_HOUR", "GBPUSD_DAY"], []),
+        (["EURUSD_DAY"], ["--resample", "HOUR_4"]),
+        (["EURUSD_HOUR"], ["--quiet-rank", "20"]),
+        (["EURUSD_HOUR"], ["--channel", "--quiet-rank", "0.1"]),
+    ],
+)
+def test_inconsistent_phase_studies_are_refused_before_recording(
+    tmp_path, gated, names, extra
+):
+    files = [tmp_path / f"{name}.csv" for name in names]
+    for path in files:
+        write_csv(path)
+    with pytest.raises(SystemExit) as exc:
+        run_analyze([*map(str, files), *PHASE, *extra])
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
+
+
+@pytest.mark.parametrize(
+    "study,extra,tests",
+    [
+        ("--channel", [], 21),
+        ("--channel", ["--quiet-tests", "119"], 119),
+        ("--triangle", [], 16),
+        ("--swing-range", [], 16),
+    ],
+)
+def test_a_study_keeps_its_number_of_tests(tmp_path, gated, study, extra, tests):
+    path = tmp_path / "EURUSD_HOUR.csv"
+    write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            str(path),
+            study,
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+            *PHASE,
+            *extra,
+        ]
+    )
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    config = json.loads(stored.read_text(encoding="utf-8"))
+    assert config["strategy"]["study"]["tests"] == tests
+
+
+@pytest.mark.parametrize(
+    "names,extra",
+    [
+        (["EURUSD"], ["--resample", "HOUR_4"]),
+    ],
+)
+def test_a_file_name_without_a_timeframe_is_not_judged(tmp_path, gated, names, extra):
+    files = [tmp_path / f"{name}.csv" for name in names]
+    for path in files:
+        write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            *map(str, files),
+            *PHASE,
+            *extra,
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert len(read_trials(gated / LEDGER_FILENAME)) == 1
+
+
+def test_an_unknown_file_name_suffix_is_refused():
+    for resample in (None, "HOUR_4"):
+        assert _phase_file_problem(["EURUSD_HOUR_bid.csv"], resample)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["EURUSD.csv", "GBPUSD_HOUR_4.csv"],
+        ["GBPUSD_HOUR_4.csv", "EURUSD.csv"],
+    ],
+)
+def test_named_and_unnamed_files_need_a_resample(files):
+    assert _phase_file_problem(files, None)
+    assert _phase_file_problem(files, "DAY_1") is None
+
+
+@pytest.mark.parametrize("split", ["NaT", "2025-01-01T00:00:00Z"])
+def test_a_split_that_is_no_plain_date_is_refused(tmp_path, gated, split):
+    with pytest.raises(SystemExit) as exc:
+        analyze(
+            tmp_path, "--quiet-split", split, "--research-id", "S-0007", "--note", "x"
+        )
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
