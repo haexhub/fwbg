@@ -180,3 +180,17 @@ def test_later_bars_never_change_extended_phases():
     )
     pd.testing.assert_frame_equal(before, after)
     assert before["quiet"].any()
+
+
+def test_a_market_without_discovery_bars_stays_out_of_the_large_move_test():
+    rng = np.random.default_rng(5)
+    close = 1000 + np.cumsum(rng.standard_normal(6000))
+    early = pd.DataFrame(
+        {"O": close, "H": close + 1, "L": close - 1, "C": close},
+        index=pd.date_range("2020-01-01", periods=6000, freq="h"),
+    )
+    late = early.set_axis(early.index + pd.DateOffset(years=5))
+    study = QuietStudy(split="2020-05-01")
+    alone = analyze_quiet_phases({"A": early}, study, 24)
+    both = analyze_quiet_phases({"A": early, "B": late}, study, 24)
+    assert both["groups"]["A"]["confirmation"] == alone["groups"]["A"]["confirmation"]

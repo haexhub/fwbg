@@ -171,7 +171,11 @@ Examples:
         if args.max_bars < 1:
             parser.error("--max-bars must be positive")
         try:
-            family = {} if args.quiet_tests is None else {"tests": args.quiet_tests}
+            tests = args.quiet_tests
+            if tests is None:
+                # Seven questions on each of three timeframes, else 16.
+                tests = 21 if args.channel else 16
+            family = {"tests": tests}
             rank = {} if args.quiet_rank is None else {"quiet_rank": args.quiet_rank}
             others = [
                 args.swing_range,
@@ -250,7 +254,7 @@ Examples:
         for path in _resolve_files(asset, args.asset_class, timeframe)
     ]
     if quiet_study is not None:
-        problem = _phase_file_problem(files, timeframe, args.resample)
+        problem = _phase_file_problem(files, args.resample)
         if problem:
             parser.error(problem)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}

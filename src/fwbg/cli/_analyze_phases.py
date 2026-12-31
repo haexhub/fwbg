@@ -38,14 +38,18 @@ def _file_timeframe(path, default):
     return os.path.basename(path).removesuffix(".csv").partition("_")[2] or default
 
 
-def _phase_file_problem(
-    files: list[str], default: str, resample: str | None
-) -> str | None:
+def _phase_file_problem(files: list[str], resample: str | None) -> str | None:
     """Why these files cannot be studied together, if they cannot."""
     symbols = [_file_symbol(path) for path in files]
     if len(set(symbols)) < len(symbols):
         return "a study takes one file per symbol"
-    frames = [Timeframe.from_str(_file_timeframe(path, default)) for path in files]
+    # A name that states no timeframe is not judged.
+    frames = []
+    for path in files:
+        try:
+            frames.append(Timeframe.from_str(_file_timeframe(path, "")))
+        except ValueError:
+            continue
     if resample is None:
         if len(set(frames)) > 1:
             return "files of different timeframes require --resample"

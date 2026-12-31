@@ -19,6 +19,9 @@ SMALL = SwingRangeStudy(
 # Closes swing 101, 109, 101, 109 inside a range of 100 to 110.
 SWINGS = [101, 105, 109, 105, 101, 105, 109, 105, 101, 105, 109, 105]
 
+# Bars on both sides of the split.
+SWINGS_LONG = [(c, c + 1, c - 1, c) for c in SWINGS] * 100
+
 
 def bars(extra):
     rows = [(c, c + 1, c - 1, c) for c in SWINGS] + extra
@@ -105,3 +108,12 @@ def test_only_a_planted_reversal_is_found(planted):
 def test_changes_ignore_bars_between_the_zones():
     zones = np.array([[0, 1, 0, -1, -1, 0, 1], [0, 0, 1, 0, 0, 1, 0], [0] * 7])
     assert _changes(zones).tolist() == [2, 0, 0]
+
+
+def test_a_market_without_discovery_bars_stays_out_of_the_large_move_test():
+    early = bars(SWINGS_LONG)
+    late = early.set_axis(early.index + pd.DateOffset(years=5))
+    alone = analyze_swing_ranges({"A": early}, SMALL, 2)
+    both = analyze_swing_ranges({"A": early, "B": late}, SMALL, 2)
+    name = "large move after a range"
+    assert both["groups"][name]["confirmation"] == alone["groups"][name]["confirmation"]

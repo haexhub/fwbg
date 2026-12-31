@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from fwbg.cli._analyze import run_analyze
+from fwbg.cli._analyze_phases import _phase_file_problem
 from fwbg.exploration.exit_analyzer import analyze_asset
 from fwbg.research.ledger import LEDGER_FILENAME, TrialKind, read_trials
 from fwbg.research.runs import GATE_ENV
@@ -298,14 +299,22 @@ def test_inconsistent_phase_studies_are_refused_before_recording(
     assert read_trials(gated / LEDGER_FILENAME) == []
 
 
-@pytest.mark.parametrize("extra,tests", [([], 21), (["--quiet-tests", "119"], 119)])
-def test_a_study_keeps_its_own_number_of_tests(tmp_path, gated, extra, tests):
+@pytest.mark.parametrize(
+    "study,extra,tests",
+    [
+        ("--channel", [], 21),
+        ("--channel", ["--quiet-tests", "119"], 119),
+        ("--triangle", [], 16),
+        ("--swing-range", [], 16),
+    ],
+)
+def test_a_study_keeps_its_number_of_tests(tmp_path, gated, study, extra, tests):
     path = tmp_path / "EURUSD_HOUR.csv"
     write_csv(path, start="2024-06-01", n=9000)
     run_analyze(
         [
             str(path),
-            "--channel",
+            study,
             "--max-bars",
             "6",
             "--output-dir",
@@ -318,3 +327,32 @@ def test_a_study_keeps_its_own_number_of_tests(tmp_path, gated, extra, tests):
     stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
     config = json.loads(stored.read_text(encoding="utf-8"))
     assert config["strategy"]["study"]["tests"] == tests
+
+
+@pytest.mark.parametrize(
+    "names,extra",
+    [
+        (["EURUSD"], ["--resample", "HOUR_4"]),
+        (["EURUSD", "GBPUSD_HOUR_4"], []),
+    ],
+)
+def test_a_file_name_without_a_timeframe_is_not_judged(tmp_path, gated, names, extra):
+    files = [tmp_path / f"{name}.csv" for name in names]
+    for path in files:
+        write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            *map(str, files),
+            *PHASE,
+            *extra,
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert len(read_trials(gated / LEDGER_FILENAME)) == 1
+
+
+def test_an_unknown_file_name_suffix_is_no_crash():
+    assert _phase_file_problem(["EURUSD_HOUR_bid.csv"], "HOUR_4") is None

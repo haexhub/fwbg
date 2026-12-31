@@ -119,7 +119,8 @@ def analyze_swing_ranges(
         data = range_frame(prices, study, horizon)
         known = data["scale"].notna() & data["move"].notna()
         discovery = data["excursion"][known & (data["period"] == PERIODS[0])]
-        data["large"] = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
+        large = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
+        data["large"] = large.astype(float) if len(discovery) else np.nan
         data["up"] = data["move"] > 0
         for name, (first, second) in _groups(data).items():
             for period in PERIODS:
@@ -129,6 +130,7 @@ def analyze_swing_ranges(
                     for group in (first, second)
                 ]
                 part = data.iloc[np.sort(np.concatenate(rows))]
+                part = part[part[LABELS[name]].notna()]
                 tables.setdefault((name, period), []).append(
                     part.assign(first=first.loc[part.index])
                 )

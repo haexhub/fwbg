@@ -200,7 +200,9 @@ def _symbol_samples(
     """Spaced decisions of one symbol per (question, period), with labels and features."""
     data = phase_frame(prices, study, horizon)
     discovery = data["excursion"][data["period"] == "discovery"]
-    data["large"] = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
+    # Unknown for a market without discovery bars, not "not large".
+    large = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
+    data["large"] = large.astype(float) if len(discovery) else np.nan
     data["up"] = data["move"] > 0
     data["tightness"] = -data["ratio"]
     data["trend_size"] = data["trend"].abs()
@@ -280,7 +282,7 @@ def analyze_quiet_phases(
 
 
 def _group_rates(tables: Mapping[str, pd.DataFrame], label: str) -> dict:
-    rows = pd.concat(tables.values())
+    rows = pd.concat(tables.values()).dropna(subset=[label])
     rates = {}
     for name, part in (("quiet", rows[rows["quiet"]]), ("other", rows[~rows["quiet"]])):
         rates[name] = {
@@ -293,6 +295,7 @@ def _group_rates(tables: Mapping[str, pd.DataFrame], label: str) -> dict:
 
 def _effect(tables: list[pd.DataFrame], label: str, feature: str, tests: int) -> dict:
     """*quiet* compares label rates of the groups; a feature is ranked inside quiet."""
+    tables = [t[t[label].notna()] for t in tables]
     if feature == "quiet":
         columns, factor = ("quiet", label), 1.0
     else:
