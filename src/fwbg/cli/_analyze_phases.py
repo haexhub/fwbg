@@ -38,22 +38,26 @@ def _file_timeframe(path, default):
     return os.path.basename(path).removesuffix(".csv").partition("_")[2] or default
 
 
+def _stated_timeframe(path: str) -> Timeframe | None:
+    """The timeframe the file name states, if it states a readable one."""
+    try:
+        return Timeframe.from_str(_file_timeframe(path, ""))
+    except ValueError:
+        return None
+
+
 def _phase_file_problem(files: list[str], resample: str | None) -> str | None:
     """Why these files cannot be studied together, if they cannot."""
     symbols = [_file_symbol(path) for path in files]
     if len(set(symbols)) < len(symbols):
         return "a study takes one file per symbol"
-    # A name that states no timeframe is not judged.
-    frames = []
-    for path in files:
-        try:
-            frames.append(Timeframe.from_str(_file_timeframe(path, "")))
-        except ValueError:
-            continue
+    frames = [_stated_timeframe(path) for path in files]
     if resample is None:
         if len(set(frames)) > 1:
-            return "files of different timeframes require --resample"
-    elif any(f.minutes > Timeframe.from_str(resample).minutes for f in frames):
+            return "files of different or unstated timeframes require --resample"
+        return None
+    target = Timeframe.from_str(resample).minutes
+    if any(f is not None and f.minutes > target for f in frames):
         return "--resample cannot build bars finer than those of the files"
     return None
 

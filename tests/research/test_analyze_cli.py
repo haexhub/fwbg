@@ -333,7 +333,6 @@ def test_a_study_keeps_its_number_of_tests(tmp_path, gated, study, extra, tests)
     "names,extra",
     [
         (["EURUSD"], ["--resample", "HOUR_4"]),
-        (["EURUSD", "GBPUSD_HOUR_4"], []),
     ],
 )
 def test_a_file_name_without_a_timeframe_is_not_judged(tmp_path, gated, names, extra):
@@ -356,3 +355,15 @@ def test_a_file_name_without_a_timeframe_is_not_judged(tmp_path, gated, names, e
 
 def test_an_unknown_file_name_suffix_is_no_crash():
     assert _phase_file_problem(["EURUSD_HOUR_bid.csv"], "HOUR_4") is None
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["EURUSD.csv", "GBPUSD_HOUR_4.csv"],
+        ["GBPUSD_HOUR_4.csv", "EURUSD.csv"],
+    ],
+)
+def test_named_and_unnamed_files_need_a_resample(files):
+    assert _phase_file_problem(files, None)
+    assert _phase_file_problem(files, "DAY_1") is None

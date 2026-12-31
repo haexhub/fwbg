@@ -194,3 +194,15 @@ def test_a_market_without_discovery_bars_stays_out_of_the_large_move_test():
     alone = analyze_quiet_phases({"A": early}, study, 24)
     both = analyze_quiet_phases({"A": early, "B": late}, study, 24)
     assert both["groups"]["A"]["confirmation"] == alone["groups"]["A"]["confirmation"]
+
+
+def test_a_market_with_only_warm_up_bars_before_the_split_has_no_large_label():
+    rng = np.random.default_rng(5)
+    close = 1000 + np.cumsum(rng.standard_normal(3000))
+    prices = pd.DataFrame(
+        {"O": close, "H": close + 1, "L": close - 1, "C": close},
+        index=pd.date_range("2020-01-01", periods=3000, freq="h"),
+    )
+    study = QuietStudy(split=str(prices.index[100]))
+    result = analyze_quiet_phases({"A": prices}, study, 24)
+    assert result["groups"]["A"]["confirmation"]["other"]["count"] == 0

@@ -112,7 +112,7 @@ Examples:
         "--quiet-tests",
         type=int,
         help="Tests in the whole family, earlier studies included "
-        "(default: that of the study)",
+        "(default: 21 with --channel, else 16)",
     )
     quiet.add_argument(
         "--swing-range",

@@ -202,7 +202,7 @@ def _symbol_samples(
     discovery = data["excursion"][data["period"] == "discovery"]
     # Unknown for a market without discovery bars, not "not large".
     large = data["excursion"] >= discovery.quantile(LARGE_QUANTILE)
-    data["large"] = large.astype(float) if len(discovery) else np.nan
+    data["large"] = large.astype(float) if discovery.notna().any() else np.nan
     data["up"] = data["move"] > 0
     data["tightness"] = -data["ratio"]
     data["trend_size"] = data["trend"].abs()
