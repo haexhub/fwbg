@@ -131,7 +131,10 @@ def _fit(rows: pd.DataFrame, columns: list[str], label: pd.Series):
         early_stopping=False,
         random_state=0,
     )
-    return model.fit(rows[columns].to_numpy(dtype=np.float64), label.to_numpy())
+    values = rows[columns].to_numpy(dtype=np.float64, copy=True)
+    # A single market has no others; scikit-learn cannot bin an empty column.
+    values[:, np.isnan(values).all(axis=0)] = 0.0
+    return model.fit(values, label.to_numpy())
 
 
 def walk_forward(

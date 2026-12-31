@@ -113,3 +113,10 @@ def test_a_model_without_calls_has_no_interval():
     intervals = phase_filter._intervals(calls, 1)
     assert intervals["volatility"] == intervals["gain"] == [None, None]
     assert intervals["full"][0] is not None
+
+
+def test_a_single_market_has_no_others_and_still_runs():
+    rows = phase_filter._all_rows({"A": market(1)}, STUDY, 12)
+    assert rows["others_active"].isna().all()
+    calls, _ = walk_forward(rows, STUDY)
+    assert len(calls)
