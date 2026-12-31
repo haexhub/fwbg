@@ -157,6 +157,8 @@ def walk_forward(
         # A market is judged once its own past defines what large means there.
         limits = train.groupby("symbol")["excursion"].quantile(LARGE_QUANTILE)
         test = test[test["symbol"].isin(limits.index)]
+        if test.empty:
+            continue
         test["hit"] = test["excursion"] >= test["symbol"].map(limits)
         label = train["excursion"] >= train["symbol"].map(limits)
         for name, used in models.items():
@@ -188,7 +190,12 @@ def _lift(calls: pd.DataFrame, model: str) -> float | None:
     return float(chosen.mean() / base) if len(chosen) and base > 0 else None
 
 
-def _intervals(calls: pd.DataFrame, tests: int) -> dict[str, list[float]]:
+def _hit_rate(calls: pd.DataFrame, model: str) -> float | None:
+    chosen = calls.loc[calls[model], "hit"]
+    return float(chosen.mean()) if len(chosen) else None
+
+
+def _intervals(calls: pd.DataFrame, tests: int) -> dict[str, list]:
     """Redraw calendar quarters for all markets together."""
     quarter = pd.factorize(calls["time"].dt.to_period("Q"))[0]
     count = quarter.max() + 1
@@ -199,6 +206,10 @@ def _intervals(calls: pd.DataFrame, tests: int) -> dict[str, list[float]]:
     draws = np.random.default_rng(0).multinomial(
         count, np.full(count, 1 / count), BOOTSTRAP_DRAWS
     )
+    # A draw of quarters without any hit has no lift.
+    draws = draws[draws @ per_quarter(calls["hit"]) > 0]
+    if not len(draws):
+        return {k: [None, None] for k in ("full", "volatility", "gain")}
     base = (draws @ per_quarter(calls["hit"])) / (draws @ np.bincount(quarter))
     lifts = {}
     for model in ("full", "volatility"):
@@ -236,7 +247,7 @@ def analyze_phase_filter(
     models: dict[str, dict[str, Any]] = {
         name: {
             "calls": int(calls[name].sum()),
-            "hit_rate": float(calls.loc[calls[name], "hit"].mean()),
+            "hit_rate": _hit_rate(calls, name),
             "lift": _lift(calls, name),
             "interval": intervals[name],
             "halves": {key: _lift(part, name) for key, part in halves.items()},

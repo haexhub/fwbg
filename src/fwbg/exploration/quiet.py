@@ -58,7 +58,9 @@ def phase_frame(prices: pd.DataFrame, study: QuietStudy, horizon: int) -> pd.Dat
     top, bottom = high.rolling(n).max(), low.rolling(n).min()
     out = pd.DataFrame(index=prices.index)
     # The scale ends before the window, so a quiet window cannot shrink it.
-    out["scale"] = true_range.rolling(study.scale_bars).mean().shift(n)
+    scale = true_range.rolling(study.scale_bars).mean().shift(n)
+    # Flat bars give no unit to measure in.
+    out["scale"] = scale.where(scale > 0)
     out["ratio"] = (top - bottom) / out["scale"]
     rank = out["ratio"].rolling(study.rank_bars).rank(pct=True)
     out["known"] = rank.notna()

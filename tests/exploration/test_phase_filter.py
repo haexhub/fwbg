@@ -77,3 +77,25 @@ def test_calls_are_spaced_in_bars_not_in_rows():
     )
     times = [c["time"][:10] for c in phase_filter._call_list(calls, 48)]
     assert times == ["2015-03-01", "2015-06-01"]
+
+
+def test_a_year_with_only_new_markets_is_skipped():
+    markets = {"A": market(1, n=8760), "B": market(2)}
+    markets["B"].index = markets["B"].index + pd.DateOffset(years=4)
+    rows = phase_filter._all_rows(markets, STUDY, 12)
+    calls, _ = walk_forward(rows, STUDY)
+    assert len(calls)
+
+
+def test_no_calls_and_no_hits_give_no_numbers():
+    calls = pd.DataFrame(
+        {
+            "time": pd.to_datetime(["2015-01-01", "2015-04-01"]),
+            "hit": [False, False],
+            "full": [False, False],
+            "volatility": [False, False],
+        }
+    )
+    intervals = phase_filter._intervals(calls, 1)
+    assert intervals["full"] == [None, None]
+    assert phase_filter._hit_rate(calls, "full") is None

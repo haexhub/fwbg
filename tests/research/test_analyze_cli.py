@@ -367,3 +367,25 @@ def test_an_unknown_file_name_suffix_is_no_crash():
 def test_named_and_unnamed_files_need_a_resample(files):
     assert _phase_file_problem(files, None)
     assert _phase_file_problem(files, "DAY_1") is None
+
+
+@pytest.mark.parametrize("split", ["NaT", "2025-01-01T00:00:00Z"])
+def test_a_split_that_is_no_plain_date_is_refused(tmp_path, gated, split):
+    with pytest.raises(SystemExit) as exc:
+        analyze(
+            tmp_path, "--quiet-split", split, "--research-id", "S-0007", "--note", "x"
+        )
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
+
+
+def test_a_phase_study_records_the_canonical_timeframe(tmp_path, gated):
+    path = tmp_path / "EURUSD_H1.csv"
+    write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [str(path), *PHASE, "--max-bars", "6", "--output-dir", str(tmp_path / "out")]
+    )
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    config = json.loads(stored.read_text(encoding="utf-8"))
+    assert config["strategy"]["timeframe"] == "HOUR_1"

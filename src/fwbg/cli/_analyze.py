@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from fwbg_sdk.enums import Timeframe
@@ -13,6 +14,7 @@ from fwbg.cli._analyze_phases import (
     _file_symbol,
     _file_timeframe,
     _phase_file_problem,
+    _stated_timeframe,
     _study_name,
     _write_quiet_report,
 )
@@ -171,6 +173,8 @@ Examples:
         if args.max_bars < 1:
             parser.error("--max-bars must be positive")
         try:
+            if date.fromisoformat(args.quiet_split).isoformat() != args.quiet_split:
+                raise ValueError("--quiet-split takes a date as YYYY-MM-DD")
             tests = args.quiet_tests
             if tests is None:
                 # Seven questions on each of three timeframes, else 16.
@@ -264,11 +268,15 @@ Examples:
                 "--research-id S-NNNN is required: the register must know which data "
                 "shaped a strategy"
             )
+        stated = _file_timeframe(files[0], timeframe)
+        if quiet_study is not None:
+            found = _stated_timeframe(files[0])
+            stated = found.canonical if found else timeframe
         config = analysis_config(
             exit_strategy,
             exit_params,
             args.max_bars,
-            _file_timeframe(files[0], timeframe),
+            stated,
             datasource=strategy.datasource,
             data_path=os.path.abspath(args.data_path) if args.data_path else None,
             **window,

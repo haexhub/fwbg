@@ -206,3 +206,11 @@ def test_a_market_with_only_warm_up_bars_before_the_split_has_no_large_label():
     study = QuietStudy(split=str(prices.index[100]))
     result = analyze_quiet_phases({"A": prices}, study, 24)
     assert result["groups"]["A"]["confirmation"]["other"]["count"] == 0
+
+
+def test_flat_bars_give_no_infinite_outcome():
+    index = pd.date_range("2020-01-01", periods=600, freq="h")
+    close = np.r_[np.full(300, 100.0), 100 + np.arange(300.0)]
+    prices = pd.DataFrame({c: close for c in "OHLC"}, index=index)
+    frame = phase_frame(prices, QuietStudy(split="2020-01-15"), 24)
+    assert not np.isinf(frame[["move", "excursion"]].to_numpy()).any()
