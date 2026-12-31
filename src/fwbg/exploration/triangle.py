@@ -319,10 +319,10 @@ def triangle_trades(
         if i < free or not period.iloc[i] or not scale[i] > 0:
             continue
         risk = side * (open_[i + 1] - (event.tight_stop if tight else event.stop))
-        if tight:
-            risk = max(risk, study.min_risk * scale[i])
         if risk <= 0:
             continue
+        if tight:
+            risk = max(risk, study.min_risk * scale[i])
         touched, exit_bar = first_touch(
             arrays, i, side, event.target_distance, risk, horizon
         )
@@ -447,12 +447,14 @@ def analyze_triangles(
         sides.append(side_stability(prices, study, found))
         plain.append(first)
         for period in PERIODS:
+            # Without a discovery median the market has no flat and steep half.
+            angled = first if pd.notna(median) else first.iloc[:0]
 
             def now(trades: pd.DataFrame, period: str = period) -> pd.DataFrame:
                 return trades[trades["period"] == period]
 
             for name, table in (
-                (STEEP, _by_angle(now(first), median)),
+                (STEEP, _by_angle(now(angled), median)),
                 (TIGHT, _pairs(now(tight))),
                 (FAILED, _pairs(now(failed))),
             ):

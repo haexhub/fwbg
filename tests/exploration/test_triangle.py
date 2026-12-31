@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fwbg.exploration import first_touch
+from fwbg.exploration import first_touch, triangle
 from fwbg.exploration.triangle import (
     FAILED,
     STEEP,
@@ -156,3 +156,18 @@ def test_only_a_planted_follow_through_is_found(planted):
     assert not tests[STEEP]["passes"]
     assert tests[TIGHT]["passes"] is (planted is False)
     assert tests[FAILED]["passes"] is (planted is True)
+
+
+def test_a_gap_beyond_the_tight_stop_is_not_traded(monkeypatch):
+    prices, study = walk(2), TriangleStudy(split="2013-01-01")
+    real = triangle_breaks(prices, study)
+
+    def gapped(*_):
+        events = real[~real["failed"]].copy()
+        # A stop on the far side of the next open.
+        opens = prices["O"].to_numpy()[events["bar"] + 1]
+        events["tight_stop"] = opens + events["side"] * 5
+        return events
+
+    monkeypatch.setattr(triangle, "triangle_breaks", gapped)
+    assert len(real) and triangle_trades(prices, study, 72, tight=True).empty

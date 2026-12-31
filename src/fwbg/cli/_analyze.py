@@ -8,37 +8,29 @@ from pathlib import Path
 
 from fwbg_sdk.enums import Timeframe
 
+from fwbg.cli._analyze_phases import (
+    PhaseStudy,
+    _file_symbol,
+    _file_timeframe,
+    _phase_file_problem,
+    _study_name,
+    _write_quiet_report,
+)
 from fwbg.core.config import StrategyConfig
-from fwbg.exploration.channel import ChannelStudy, analyze_channels, daily_bars
+from fwbg.data import config as data_config
+from fwbg.exploration.channel import ChannelStudy
 from fwbg.exploration.events import EventStudy
 from fwbg.exploration.exit_analyzer import (
     analyze_asset,
     format_terminal_output,
     write_json,
 )
-from fwbg.exploration.phase_filter import (
-    PhaseFilterStudy,
-    analyze_phase_filter,
-    format_phase_filter,
-)
-from fwbg.exploration.quiet import (
-    QuietStudy,
-    analyze_quiet_phases,
-    format_comparisons,
-    format_quiet_phases,
-)
-from fwbg.exploration.swing_range import (
-    SwingRangeStudy,
-    analyze_swing_ranges,
-)
-from fwbg.exploration.triangle import TriangleStudy, analyze_triangles
-from fwbg.data import config as data_config
-from fwbg.data.loader import load_data_aligned
-from fwbg.data.resample import resample_ohlcv
+from fwbg.exploration.phase_filter import PhaseFilterStudy
+from fwbg.exploration.quiet import QuietStudy
+from fwbg.exploration.swing_range import SwingRangeStudy
+from fwbg.exploration.triangle import TriangleStudy
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
-
-PhaseStudy = QuietStudy | SwingRangeStudy | PhaseFilterStudy | TriangleStudy
 
 
 def run_analyze(argv):
@@ -114,14 +106,13 @@ Examples:
     quiet.add_argument(
         "--quiet-rank",
         type=float,
-        default=0.2,
         help="Share of the narrowest recent windows that count as quiet (default: 0.2)",
     )
     quiet.add_argument(
         "--quiet-tests",
         type=int,
-        default=16,
-        help="Tests in the whole family, earlier studies included (default: 16)",
+        help="Tests in the whole family, earlier studies included "
+        "(default: that of the study)",
     )
     quiet.add_argument(
         "--swing-range",
@@ -180,33 +171,37 @@ Examples:
         if args.max_bars < 1:
             parser.error("--max-bars must be positive")
         try:
-            quiet_study = QuietStudy(
-                args.quiet_split,
-                quiet_rank=args.quiet_rank,
-                tests=args.quiet_tests,
-                extend=args.quiet_extend,
-            )
+            family = {} if args.quiet_tests is None else {"tests": args.quiet_tests}
+            rank = {} if args.quiet_rank is None else {"quiet_rank": args.quiet_rank}
             others = [
                 args.swing_range,
                 args.phase_filter,
                 args.triangle,
                 args.channel,
             ]
-            if any(others) and args.quiet_extend is not None:
-                raise ValueError("--quiet-extend applies to quiet phases only")
+            if any(others) and (rank or args.quiet_extend is not None):
+                raise ValueError(
+                    "--quiet-rank and --quiet-extend apply to quiet phases only"
+                )
+            if rank and not 0 < args.quiet_rank <= 1:
+                raise ValueError("--quiet-rank is a share above 0 and at most 1")
             if sum(others) > 1:
                 raise ValueError(
                     "--swing-range, --phase-filter, --triangle and --channel are "
                     "separate studies"
                 )
             if args.phase_filter:
-                quiet_study = PhaseFilterStudy(args.quiet_split, tests=args.quiet_tests)
-            if args.swing_range:
-                quiet_study = SwingRangeStudy(args.quiet_split, tests=args.quiet_tests)
-            if args.triangle:
-                quiet_study = TriangleStudy(args.quiet_split, tests=args.quiet_tests)
-            if args.channel:
-                quiet_study = ChannelStudy(args.quiet_split, tests=args.quiet_tests)
+                quiet_study = PhaseFilterStudy(args.quiet_split, **family)
+            elif args.swing_range:
+                quiet_study = SwingRangeStudy(args.quiet_split, **family)
+            elif args.triangle:
+                quiet_study = TriangleStudy(args.quiet_split, **family)
+            elif args.channel:
+                quiet_study = ChannelStudy(args.quiet_split, **family)
+            else:
+                quiet_study = QuietStudy(
+                    args.quiet_split, extend=args.quiet_extend, **rank, **family
+                )
             if args.resample:
                 args.resample = Timeframe.from_str(args.resample).canonical
         except ValueError as exc:
@@ -218,6 +213,8 @@ Examples:
         or args.triangle
         or args.channel
         or args.quiet_extend is not None
+        or args.quiet_rank is not None
+        or args.quiet_tests is not None
     ):
         parser.error("the options of the quiet-phase study require --quiet-split")
     elif len(args.asset) > 1:
@@ -252,6 +249,10 @@ Examples:
         for asset in args.asset or [None]
         for path in _resolve_files(asset, args.asset_class, timeframe)
     ]
+    if quiet_study is not None:
+        problem = _phase_file_problem(files, timeframe, args.resample)
+        if problem:
+            parser.error(problem)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
     if gate_enabled():
         if not args.research_id:
@@ -356,57 +357,6 @@ def _write_reports(
         print(f"\n  -> {out_path}")
 
 
-def _study_name(study: PhaseStudy) -> str:
-    if isinstance(study, PhaseFilterStudy):
-        return "phase_filter"
-    if isinstance(study, TriangleStudy):
-        return "triangle"
-    if isinstance(study, ChannelStudy):
-        return "channel"
-    return "swing_range" if isinstance(study, SwingRangeStudy) else "quiet_phase"
-
-
-def _write_quiet_report(
-    files: list[str],
-    output: Path,
-    study: PhaseStudy,
-    args: argparse.Namespace,
-    window: dict[str, str | None],
-) -> None:
-    markets = {}
-    for path in files:
-        prices = load_data_aligned(path, require_ohlc=True, **window)
-        if prices is None or prices.empty:
-            raise ValueError(f"{path} has no data in the window {window}")
-        if not prices.index.is_monotonic_increasing or not prices.index.is_unique:
-            raise ValueError(f"{path}: the study requires unique ordered timestamps")
-        if args.resample == "DAY_1" and isinstance(study, ChannelStudy):
-            prices = daily_bars(prices)
-        elif args.resample:
-            prices = resample_ohlcv(prices, args.resample)
-        markets[_file_symbol(path)] = prices
-    if isinstance(study, SwingRangeStudy):
-        result = analyze_swing_ranges(markets, study, args.max_bars)
-        text = format_comparisons(result)
-    elif isinstance(study, TriangleStudy):
-        result = analyze_triangles(markets, study, args.max_bars)
-        text = format_comparisons(result)
-    elif isinstance(study, ChannelStudy):
-        result = analyze_channels(markets, study, args.max_bars)
-        text = format_comparisons(result)
-    elif isinstance(study, PhaseFilterStudy):
-        result = analyze_phase_filter(markets, study, args.max_bars)
-        text = format_phase_filter(result)
-    else:
-        result = analyze_quiet_phases(markets, study, args.max_bars)
-        text = format_quiet_phases(result)
-    result["window"] = {"start": window["start_date"], "end": window["end_date"]}
-    print(text)
-    out_path = output / f"{_study_name(study)}.json"
-    write_json(result, out_path)
-    print(f"\n  -> {out_path}")
-
-
 def _record_analysis(args, config, files, *, event_reports=None):
     """Put the analysis on record before it reads data; return the trial and its window.
 
@@ -431,15 +381,6 @@ def _record_analysis(args, config, files, *, event_reports=None):
         f"data before {window['end_date']} (end exclusive)"
     )
     return trial, window
-
-
-def _file_symbol(path):
-    return os.path.basename(path).removesuffix(".csv").partition("_")[0].upper()
-
-
-def _file_timeframe(path, default):
-    """The timeframe a ``SYMBOL_TIMEFRAME.csv`` file name states, else *default*."""
-    return os.path.basename(path).removesuffix(".csv").partition("_")[2] or default
 
 
 def _exit_strategy(strategy, default_name, default_params):

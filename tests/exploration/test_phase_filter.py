@@ -62,3 +62,18 @@ def test_a_year_is_judged_without_its_own_outcomes(monkeypatch):
     assert first.any()
     pd.testing.assert_series_equal(calls["full"][first], again["full"][first])
     assert not calls["hit"][first].equals(again["hit"][first])
+
+
+def test_calls_are_spaced_in_bars_not_in_rows():
+    calls = pd.DataFrame(
+        {
+            "symbol": "A",
+            "time": pd.to_datetime(["2015-03-01", "2015-03-02", "2015-06-01"]),
+            "bar": [100, 101, 600],
+            "phase_length": 30,
+            "hit": True,
+            "full": True,
+        }
+    )
+    times = [c["time"][:10] for c in phase_filter._call_list(calls, 48)]
+    assert times == ["2015-03-01", "2015-06-01"]

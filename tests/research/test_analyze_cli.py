@@ -271,3 +271,50 @@ def test_quiet_options_are_checked_before_anything_is_recorded(tmp_path, gated, 
         analyze(tmp_path, *extra, "--research-id", "S-0007", "--note", "x")
     assert exc.value.code == 2
     assert read_trials(gated / LEDGER_FILENAME) == []
+
+
+PHASE = ["--quiet-split", "2025-01-01", "--research-id", "S-0007", "--note", "x"]
+
+
+@pytest.mark.parametrize(
+    "names,extra",
+    [
+        (["EURUSD_HOUR", "EURUSD_HOUR_4"], ["--resample", "HOUR_4"]),
+        (["EURUSD_HOUR", "GBPUSD_DAY"], []),
+        (["EURUSD_DAY"], ["--resample", "HOUR_4"]),
+        (["EURUSD_HOUR"], ["--quiet-rank", "20"]),
+        (["EURUSD_HOUR"], ["--channel", "--quiet-rank", "0.1"]),
+    ],
+)
+def test_inconsistent_phase_studies_are_refused_before_recording(
+    tmp_path, gated, names, extra
+):
+    files = [tmp_path / f"{name}.csv" for name in names]
+    for path in files:
+        write_csv(path)
+    with pytest.raises(SystemExit) as exc:
+        run_analyze([*map(str, files), *PHASE, *extra])
+    assert exc.value.code == 2
+    assert read_trials(gated / LEDGER_FILENAME) == []
+
+
+@pytest.mark.parametrize("extra,tests", [([], 21), (["--quiet-tests", "119"], 119)])
+def test_a_study_keeps_its_own_number_of_tests(tmp_path, gated, extra, tests):
+    path = tmp_path / "EURUSD_HOUR.csv"
+    write_csv(path, start="2024-06-01", n=9000)
+    run_analyze(
+        [
+            str(path),
+            "--channel",
+            "--max-bars",
+            "6",
+            "--output-dir",
+            str(tmp_path / "out"),
+            *PHASE,
+            *extra,
+        ]
+    )
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+    config = json.loads(stored.read_text(encoding="utf-8"))
+    assert config["strategy"]["study"]["tests"] == tests

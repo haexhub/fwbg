@@ -100,7 +100,10 @@ def _all_rows(
     markets: Mapping[str, pd.DataFrame], study: PhaseFilterStudy, horizon: int
 ) -> pd.DataFrame:
     """Every usable bar inside a phase, all markets, ordered by time."""
-    frames = {s: market_frame(p, study, horizon) for s, p in markets.items()}
+    frames = {
+        s: market_frame(p, study, horizon).assign(bar=np.arange(len(p)))
+        for s, p in markets.items()
+    }
     for source, target in (
         ("active", "others_active"),
         ("breaking", "others_breaking"),
@@ -173,7 +176,7 @@ def walk_forward(
                 score = model.predict_proba(mixed.to_numpy(dtype=np.float64))[:, 1]
                 shuffled[group][0] += float(test["hit"][score > limit].sum())
                 shuffled[group][1] += float((score > limit).sum())
-        parts.append(test[["time", "symbol", "phase_length", "hit", *models]])
+        parts.append(test[["time", "symbol", "bar", "phase_length", "hit", *models]])
     if not parts:
         raise ValueError("no test year has enough earlier data")
     return pd.concat(parts, ignore_index=True), shuffled
@@ -280,8 +283,12 @@ def _call_list(calls: pd.DataFrame, horizon: int) -> list[dict]:
     """The strongest calls, one per market and horizon, hits and misses alike."""
     chosen = []
     for symbol, part in calls.groupby("symbol"):
-        for i in spaced(part["full"].to_numpy(), horizon):
-            row = part.iloc[i]
+        bars = part["bar"].to_numpy()
+        # One entry per bar of the market, so that the gap is counted in bars.
+        called = np.zeros(bars.max() + 1, dtype=bool)
+        called[bars[part["full"].to_numpy(dtype=bool)]] = True
+        for bar in spaced(called, horizon):
+            row = part.iloc[np.searchsorted(bars, bar)]
             chosen.append(
                 {
                     "symbol": symbol,

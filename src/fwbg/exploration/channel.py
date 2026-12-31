@@ -344,8 +344,9 @@ def analyze_channels(
         for period, part in periods.items():
             tables.setdefault((BASE, period), []).append(_pairs(part))
             for name, feature in FEATURES.items():
-                known = part[part[feature].notna()]
                 cut = 0.5 if feature == "with_slope" else medians[feature]
+                # Without a discovery median the market has no halves.
+                known = part[part[feature].notna() & pd.notna(cut)]
                 tables.setdefault((name, period), []).append(
                     pd.DataFrame(
                         {

@@ -144,3 +144,13 @@ def test_analysis_answers_seven_questions(horizon):
     assert len(result["tests"]) == 7
     for test in result["tests"].values():
         assert set(test) == {"discovery", "confirmation", "passes"}
+
+
+def test_a_market_without_discovery_trades_joins_no_median_split():
+    early, late = walk(1), walk(2)
+    late.index = late.index + pd.DateOffset(years=5)
+    study = ChannelStudy(split="2011-04-01")
+    name = "edge of the break: long vs short channels"
+    alone = analyze_channels({"A": early}, study, 24)["groups"][name]
+    both = analyze_channels({"A": early, "B": late}, study, 24)["groups"][name]
+    assert both["confirmation"] == alone["confirmation"]
