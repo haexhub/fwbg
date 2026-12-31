@@ -217,7 +217,11 @@ def _intervals(calls: pd.DataFrame, tests: int) -> dict[str, list]:
         lifts[model] = hits / np.maximum(draws @ per_quarter(calls[model]), 1) / base
     lifts["gain"] = lifts["full"] - lifts["volatility"]
     tail = 0.05 / tests / 2
-    return {k: np.quantile(v, [tail, 1 - tail]).tolist() for k, v in lifts.items()}
+    out = {k: np.quantile(v, [tail, 1 - tail]).tolist() for k, v in lifts.items()}
+    for model in ("full", "volatility"):
+        if not calls[model].any():
+            out[model] = out["gain"] = [None, None]
+    return out
 
 
 def analyze_phase_filter(
@@ -276,7 +280,9 @@ def analyze_phase_filter(
         "gain_interval": intervals["gain"],
         "tests": {
             "filter finds phases before large moves": finds,
-            "phase adds to volatility": finds and intervals["gain"][0] > 0,
+            "phase adds to volatility": bool(finds)
+            and intervals["gain"][0] is not None
+            and intervals["gain"][0] > 0,
         },
         "markets_above_base": [better, len(judged)],
         "by_market": by_market,

@@ -14,7 +14,6 @@ from fwbg.cli._analyze_phases import (
     _file_symbol,
     _file_timeframe,
     _phase_file_problem,
-    _stated_timeframe,
     _study_name,
     _write_quiet_report,
 )
@@ -268,15 +267,11 @@ Examples:
                 "--research-id S-NNNN is required: the register must know which data "
                 "shaped a strategy"
             )
-        stated = _file_timeframe(files[0], timeframe)
-        if quiet_study is not None:
-            found = _stated_timeframe(files[0])
-            stated = found.canonical if found else timeframe
         config = analysis_config(
             exit_strategy,
             exit_params,
             args.max_bars,
-            stated,
+            _file_timeframe(files[0], timeframe),
             datasource=strategy.datasource,
             data_path=os.path.abspath(args.data_path) if args.data_path else None,
             **window,

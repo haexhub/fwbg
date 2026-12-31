@@ -99,3 +99,17 @@ def test_no_calls_and_no_hits_give_no_numbers():
     intervals = phase_filter._intervals(calls, 1)
     assert intervals["full"] == [None, None]
     assert phase_filter._hit_rate(calls, "full") is None
+
+
+def test_a_model_without_calls_has_no_interval():
+    calls = pd.DataFrame(
+        {
+            "time": pd.to_datetime(["2015-01-01", "2015-04-01"]),
+            "hit": [True, False],
+            "full": [True, False],
+            "volatility": [False, False],
+        }
+    )
+    intervals = phase_filter._intervals(calls, 1)
+    assert intervals["volatility"] == intervals["gain"] == [None, None]
+    assert intervals["full"][0] is not None

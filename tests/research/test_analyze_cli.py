@@ -353,8 +353,9 @@ def test_a_file_name_without_a_timeframe_is_not_judged(tmp_path, gated, names, e
     assert len(read_trials(gated / LEDGER_FILENAME)) == 1
 
 
-def test_an_unknown_file_name_suffix_is_no_crash():
-    assert _phase_file_problem(["EURUSD_HOUR_bid.csv"], "HOUR_4") is None
+def test_an_unknown_file_name_suffix_is_refused():
+    for resample in (None, "HOUR_4"):
+        assert _phase_file_problem(["EURUSD_HOUR_bid.csv"], resample)
 
 
 @pytest.mark.parametrize(
@@ -377,15 +378,3 @@ def test_a_split_that_is_no_plain_date_is_refused(tmp_path, gated, split):
         )
     assert exc.value.code == 2
     assert read_trials(gated / LEDGER_FILENAME) == []
-
-
-def test_a_phase_study_records_the_canonical_timeframe(tmp_path, gated):
-    path = tmp_path / "EURUSD_H1.csv"
-    write_csv(path, start="2024-06-01", n=9000)
-    run_analyze(
-        [str(path), *PHASE, "--max-bars", "6", "--output-dir", str(tmp_path / "out")]
-    )
-    [trial] = read_trials(gated / LEDGER_FILENAME)
-    stored = gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
-    config = json.loads(stored.read_text(encoding="utf-8"))
-    assert config["strategy"]["timeframe"] == "HOUR_1"
