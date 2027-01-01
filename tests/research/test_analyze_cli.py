@@ -303,6 +303,14 @@ def test_registered_signal_event_analysis_applies_cutoff_and_records(tmp_path, g
     assert trial.window == {"start": None, "end": CUTOFF}
     assert trial.note == "measure a predeclared timestamped event response"
     assert trial.metrics == {}
+    config = json.loads(
+        (
+            gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert config["strategy"]["signal_event"]["signal_file"] == str(signals.resolve())
+    assert config["strategy"]["signal_event"]["event_horizon"] == 3
+    assert config["strategy"]["signal_event"]["sign_permutations"] == 1000
 
 
 def test_signal_event_analysis_is_gated_before_signal_file_read(

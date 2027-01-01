@@ -81,6 +81,14 @@ def signal_event_config(args, market_file, strategy: StrategyConfig, timeframe, 
     )
     config.pop("exit_strategies", None)
     config["analysis"] = "descriptive_signal_event"
+    config["signal_event"] = {
+        "signal_file": os.path.abspath(args.signal_file),
+        "event_horizon": args.event_horizon,
+        "signal_timezone": args.signal_timezone,
+        "sign_permutations": args.sign_permutations,
+        "permutation_seed": args.permutation_seed,
+        "measurement": "first_bar_open_at_or_after_signal_to_horizon_close_v1",
+    }
     return config
 
 
