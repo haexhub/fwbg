@@ -25,6 +25,18 @@ def add_signal_event_arguments(parser) -> None:
         "--signal-timezone",
         help="Timezone for naive signal timestamps (offset-aware timestamps need no option)",
     )
+    group.add_argument(
+        "--sign-permutations",
+        type=int,
+        default=0,
+        help="Optional fixed-count directional-label permutations for a one-sided event test",
+    )
+    group.add_argument(
+        "--permutation-seed",
+        type=int,
+        default=1164,
+        help="Deterministic seed for --sign-permutations (default: 1164)",
+    )
 
 
 def validate_signal_event_args(args, parser) -> bool:
@@ -34,6 +46,12 @@ def validate_signal_event_args(args, parser) -> bool:
         parser.error("--signal-file and --event-horizon must be supplied together")
     if args.event_horizon is not None and args.event_horizon < 1:
         parser.error("--event-horizon must be positive")
+    if args.sign_permutations < 0:
+        parser.error("--sign-permutations cannot be negative")
+    if args.permutation_seed < 0:
+        parser.error("--permutation-seed cannot be negative")
+    if args.sign_permutations and not requested:
+        parser.error("--sign-permutations requires --signal-file and --event-horizon")
     if requested and (args.event_lookback is not None or args.quiet_split is not None):
         parser.error(
             "--signal-file is a separate analysis from range-breakout and quiet studies"
@@ -51,6 +69,8 @@ def signal_event_config(args, market_file, strategy: StrategyConfig, timeframe, 
             "signal_file": os.path.abspath(args.signal_file),
             "event_horizon": args.event_horizon,
             "signal_timezone": args.signal_timezone,
+            "sign_permutations": args.sign_permutations,
+            "permutation_seed": args.permutation_seed,
             "measurement": "first_bar_open_at_or_after_signal_to_horizon_close_v1",
         },
         args.event_horizon,
@@ -82,6 +102,8 @@ def write_signal_event_report(market_file, signal_file, output, args, window):
         events,
         horizon=args.event_horizon,
         end_date=window["end_date"],
+        sign_permutations=args.sign_permutations,
+        permutation_seed=args.permutation_seed,
     )
     result["market_file"] = os.path.basename(market_file)
     result["signal_file"] = os.path.basename(signal_file)

@@ -18,6 +18,10 @@ An event can only use a bar whose open timestamp is at or after the public signa
 
 Events with no eligible bar or fewer than the requested number of forward bars are counted as excluded with a reason. They are never silently dropped from the report. If multiple events map to one market bar, retain each event as a separate observation and report the mapping; do not deduplicate distinct event timestamps.
 
+### Freeze permutation comparisons
+
+An optional sign-label permutation test shuffles long/short labels across fixed included event changes while preserving the number of labels of each direction. It reports a one-sided upper-tail probability with plus-one correction and a caller-supplied deterministic seed. Neutral rows remain a separate reference summary and do not enter the directional test.
+
 ### Normalize timestamps conservatively
 
 Require a single timestamp column and either offset-aware values throughout or naive timestamps with an explicit `--signal-timezone`. Normalize aware values to UTC and strip the zone only after conversion to match the market loader. Reject mixed aware/naive values, invalid timestamps, duplicate timestamps, and non-increasing event order.

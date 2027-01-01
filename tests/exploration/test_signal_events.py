@@ -60,6 +60,32 @@ def test_neutral_reference_keeps_raw_change_out_of_directional_measure():
     assert result["summaries"]["neutral"]["mean"] == 5
 
 
+def test_sign_permutation_preserves_direction_counts_and_is_reproducible():
+    bars = _bars(
+        pd.date_range("2024-01-02", periods=4, freq="h"),
+        [100, 103, 105, 109],
+        [103, 105, 109, 110],
+    )
+    events = _events(
+        [
+            (pd.Timestamp("2024-01-02 00:00"), "long"),
+            (pd.Timestamp("2024-01-02 01:00"), "short"),
+        ]
+    )
+    first = analyze_signal_events(
+        bars, events, horizon=1, sign_permutations=1000, permutation_seed=1164
+    )["sign_permutation"]
+    second = analyze_signal_events(
+        bars, events, horizon=1, sign_permutations=1000, permutation_seed=1164
+    )["sign_permutation"]
+
+    assert first == second
+    assert first["count"] == 2
+    assert first["long_count"] == first["short_count"] == 1
+    assert first["observed_mean"] == 0.5
+    assert 0.45 < first["upper_tail_p_value"] < 0.55
+
+
 def test_cutoff_and_incomplete_windows_are_counted():
     bars = _bars(
         pd.date_range("2024-01-02", periods=3, freq="h"),

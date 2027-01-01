@@ -5,10 +5,13 @@
 ```text
 fwbg analyze MARKET_OHLC.csv --signal-file EVENTS.csv --event-horizon N
   [--signal-timezone IANA_ZONE]
+  [--sign-permutations N --permutation-seed SEED]
   --research-id S-NNNN --note TEXT [--reason TEXT]
 ```
 
 `--signal-file` and `--event-horizon` are required together. Exactly one market OHLC file is required. `--event-horizon` is a positive integer and includes the first eligible bar. `--signal-timezone` applies only when all signal timestamps are naive; offset-aware timestamps are converted to UTC.
+
+`--sign-permutations` optionally runs a deterministic one-sided upper-tail test by permuting long/short labels across included event changes while preserving their counts. It excludes neutral rows. `--permutation-seed` defaults to 1164.
 
 ## Event input
 

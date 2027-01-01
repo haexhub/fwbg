@@ -282,6 +282,8 @@ def test_registered_signal_event_analysis_applies_cutoff_and_records(tmp_path, g
             str(signals),
             "--event-horizon",
             "3",
+            "--sign-permutations",
+            "1000",
             "--output-dir",
             str(output),
             "--research-id",
@@ -296,6 +298,7 @@ def test_registered_signal_event_analysis_applies_cutoff_and_records(tmp_path, g
     assert result["event_count"] == 1
     assert result["included_count"] == 1
     assert result["window"] == {"start": None, "end": CUTOFF}
+    assert result["sign_permutation"]["permutations"] == 1000
     [trial] = read_trials(gated / LEDGER_FILENAME)
     assert trial.window == {"start": None, "end": CUTOFF}
     assert trial.note == "measure a predeclared timestamped event response"

@@ -33,6 +33,8 @@ The horizon counts bars including the selected starting bar. An included event t
 
 Long and short summaries report `count`, `mean`, `median`, and sample standard deviation of direction-adjusted changes. Neutral reference rows report the same statistics over raw price changes and never enter the directional summaries. Exclusions are reported by status. Empty groups use `null` statistics and count zero.
 
+When sign permutations are requested, the report also contains the observed mean direction-adjusted change and one-sided upper-tail probability from seeded shuffles of the included long/short labels. Each shuffle preserves the observed label counts and all event price changes; neutral events are excluded. The plus-one correction is `(exceedances + 1) / (permutations + 1)`.
+
 ## Registered Analysis Identity
 
 The research trial configuration includes analysis name/version, event signal path, event file fingerprint where supported by existing register conventions, market symbol/path identity, requested horizon, signal timezone, and measurement definition. The analysis uses the card cutoff as an exclusive end date.

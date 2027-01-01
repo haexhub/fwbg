@@ -95,6 +95,8 @@ def analyze_signal_events(
     *,
     horizon: int,
     end_date: str | None = None,
+    sign_permutations: int = 0,
+    permutation_seed: int = 1164,
 ) -> dict:
     """Describe direction-adjusted open-to-close movement for fixed bar windows.
 
@@ -103,6 +105,8 @@ def analyze_signal_events(
     """
     if horizon < 1:
         raise ValueError("event horizon must be positive")
+    if sign_permutations < 0:
+        raise ValueError("sign permutation count cannot be negative")
     if not isinstance(bars.index, pd.DatetimeIndex):
         raise ValueError("market bars require a datetime index")
     if bars.index.tz is not None:
@@ -193,7 +197,7 @@ def analyze_signal_events(
         else 0
         for status in ("no_eligible_bar", "incomplete_horizon")
     }
-    return {
+    result = {
         "analysis": "descriptive_signal_event",
         "horizon_bars_including_start": horizon,
         "notice": "Descriptive event evidence only; no fills, costs, sizing, P&L, or tradable performance.",
@@ -204,4 +208,56 @@ def analyze_signal_events(
         "excluded": excluded,
         "summaries": summaries,
         "events": rows,
+    }
+    if sign_permutations:
+        result["sign_permutation"] = _sign_permutation_test(
+            rows, sign_permutations, permutation_seed
+        )
+    return result
+
+
+def _sign_permutation_test(rows: list[dict], count: int, seed: int) -> dict:
+    """Shuffle directional labels over fixed event changes, preserving counts."""
+    directional = [
+        row
+        for row in rows
+        if row["status"] == "included" and row["direction"] in {"long", "short"}
+    ]
+    changes = np.asarray([row["raw_price_change"] for row in directional], dtype=float)
+    signs = np.asarray(
+        [1.0 if row["direction"] == "long" else -1.0 for row in directional]
+    )
+    if not len(changes) or np.unique(signs).size < 2:
+        return {
+            "count": len(changes),
+            "long_count": int((signs == 1).sum()),
+            "short_count": int((signs == -1).sum()),
+            "permutations": count,
+            "seed": seed,
+            "observed_mean": None,
+            "upper_tail_p_value": None,
+            "status": "requires both long and short events",
+        }
+    observed = float(np.mean(changes * signs))
+    # Batch the draws to keep memory bounded for large event populations.
+    rng = np.random.RandomState(seed)
+    at_least_observed = 0
+    completed = 0
+    while completed < count:
+        batch_size = min(4096, count - completed)
+        permutations = np.asarray(
+            [rng.permutation(signs) for _ in range(batch_size)], dtype=float
+        )
+        null_means = (permutations * changes).mean(axis=1)
+        at_least_observed += int(np.count_nonzero(null_means >= observed))
+        completed += batch_size
+    return {
+        "count": len(changes),
+        "long_count": int((signs == 1).sum()),
+        "short_count": int((signs == -1).sum()),
+        "permutations": count,
+        "seed": seed,
+        "observed_mean": observed,
+        "upper_tail_p_value": (at_least_observed + 1) / (count + 1),
+        "status": "ok",
     }

@@ -72,6 +72,7 @@ A researcher gets a clear error when the signal file has invalid timestamps, dup
 - **FR-006**: The system MUST pass through the existing private research register gate, record the analysis with its research card and note, and restrict development inputs to observations before the card cutoff.
 - **FR-007**: The system MUST preserve the existing range-breakout analysis behavior.
 - **FR-008**: The system MUST provide deterministic, hand-calculable analysis behavior for a fixed input series and horizon.
+- **FR-009**: When requested, the system MUST provide a deterministic one-sided sign-label permutation test that preserves event price changes and the observed long/short counts; neutral events MUST stay outside this test.
 
 ### Key Entities *(include if feature involves data)*
 
