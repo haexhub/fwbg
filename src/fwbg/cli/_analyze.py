@@ -17,6 +17,12 @@ from fwbg.cli._analyze_phases import (
     _study_name,
     _write_quiet_report,
 )
+from fwbg.cli._analyze_signal_events import (
+    add_signal_event_arguments,
+    signal_event_config,
+    validate_signal_event_args,
+    write_signal_event_report,
+)
 from fwbg.core.config import StrategyConfig
 from fwbg.data import config as data_config
 from fwbg.exploration.channel import ChannelStudy
@@ -74,6 +80,7 @@ Examples:
         default=None,
         help="Output directory (default: {workspace}/test_results/exploration)",
     )
+    add_signal_event_arguments(parser)
     event = parser.add_argument_group("range breakout event study")
     event.add_argument(
         "--event-lookback", type=int, help="Prior bars forming the range"
@@ -145,6 +152,8 @@ Examples:
     group.add_argument("--note", help="one line: what the analysis is for")
     group.add_argument("--reason", help="why an identical analysis runs again")
     args = parser.parse_args(argv)
+
+    signal_event_mode = validate_signal_event_args(args, parser)
 
     study = None
     if args.event_lookback is not None:
@@ -261,6 +270,31 @@ Examples:
         if problem:
             parser.error(problem)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
+    if signal_event_mode:
+        signal_path = os.path.abspath(args.signal_file)
+        config = signal_event_config(args, files[0], strategy, timeframe, window)
+
+        def produce_signal_events(output: Path, allowed: dict[str, str | None]) -> None:
+            write_signal_event_report(files[0], signal_path, output, args, allowed)
+
+        if gate_enabled():
+            _record_analysis(
+                args,
+                config,
+                files,
+                event_reports=(Path(args.output_dir), produce_signal_events),
+            )
+        else:
+            print(
+                f"Warning: {GATE_ENV}=off - this analysis is neither gated nor recorded",
+                file=sys.stderr,
+            )
+            os.makedirs(args.output_dir, exist_ok=True)
+            write_signal_event_report(
+                files[0], signal_path, Path(args.output_dir), args, window
+            )
+        return
+
     if gate_enabled():
         if not args.research_id:
             parser.error(
