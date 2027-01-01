@@ -87,6 +87,26 @@ def test_sign_permutation_preserves_direction_counts_and_is_reproducible():
     assert 0.45 < first["upper_tail_p_value"] < 0.55
 
 
+def test_sign_permutation_accepts_seed_above_32_bits():
+    bars = _bars(
+        pd.date_range("2024-01-02", periods=2, freq="h"),
+        [100, 103],
+        [103, 105],
+    )
+    events = _events(
+        [
+            (pd.Timestamp("2024-01-02 00:00"), "long"),
+            (pd.Timestamp("2024-01-02 01:00"), "short"),
+        ]
+    )
+    result = analyze_signal_events(
+        bars, events, horizon=1, sign_permutations=100, permutation_seed=2**40
+    )
+
+    assert result["sign_permutation"]["seed"] == 2**40
+    assert result["sign_permutation"]["status"] == "ok"
+
+
 def test_cutoff_and_incomplete_windows_are_counted():
     bars = _bars(
         pd.date_range("2024-01-02", periods=3, freq="h"),

@@ -253,7 +253,7 @@ def _sign_permutation_test(rows: list[dict], count: int, seed: int) -> dict:
         }
     observed = float(np.mean(changes * signs))
     # Batch the draws to keep memory bounded for large event populations.
-    rng = np.random.RandomState(seed)
+    rng = np.random.default_rng(seed)
     at_least_observed = 0
     completed = 0
     while completed < count:
