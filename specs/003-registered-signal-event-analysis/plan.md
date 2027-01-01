@@ -33,7 +33,7 @@ Add a descriptive `fwbg analyze` mode for timestamped directional signals. It wi
 - **Extend:** `fwbg.cli._analyze` with a separate registered event-analysis mode; `fwbg.research.analysis` with a stable fingerprint for event file, direction, horizon, and measurement rule; analysis reports with auditable event counts and forward changes.
 - **New:** a small descriptive measurement function for timestamped signals, first eligible bar, and fixed forward horizons; hand-calculation tests for time boundaries, direction, incomplete horizons, and cutoff.
 
-The existing `EventStudy` breakout modules remain responsible for their own question: they select events from OHLC conditions and include barrier diagnostics. The missing part for external point-in-time signals is the simple registered measurement path needed for the next FOMC step.
+The existing `EventStudy` breakout modules remain responsible for their own question: they select events from OHLC conditions and include barrier diagnostics. The missing part for external point-in-time signals is a simple registered measurement path for future studies.
 
 ## Project Structure
 
