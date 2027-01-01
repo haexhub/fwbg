@@ -11,11 +11,12 @@ fwbg analyze MARKET_OHLC.csv --signal-file EVENTS.csv --event-horizon N
 
 `--signal-file` and `--event-horizon` are required together. Exactly one market OHLC file is required. `--event-horizon` is a positive integer and includes the first eligible bar. `--signal-timezone` applies only when all signal timestamps are naive; offset-aware timestamps are converted to UTC.
 
-`--sign-permutations` optionally runs a deterministic one-sided upper-tail test by permuting long/short labels across included event changes while preserving their counts. It excludes neutral rows. `--permutation-seed` defaults to 1164.
+`--sign-permutations` optionally runs a deterministic one-sided upper-tail test by permuting long/short labels across included event changes while preserving their counts. It excludes neutral rows and assumes directional labels are exchangeable across included events under the null, conditional on their observed counts. `--permutation-seed` defaults to 1164.
 
 ## Event input
 
 CSV header must include `timestamp,direction`; `event_id` is optional. Directions are `long`, `short`, or `neutral`. Rows must have strictly increasing timestamps. Events at or after the register cutoff are outside the analysis: the loader stops at the first event timestamp at the cutoff and does not inspect later rows.
+When the registered analysis window has a start date, events before that inclusive start boundary are omitted; they are not mapped to the first in-window bar.
 
 ## Measurement
 

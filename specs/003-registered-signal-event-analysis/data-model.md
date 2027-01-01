@@ -10,7 +10,7 @@
 
 ## Market Bar
 
-Loaded via `load_data_aligned(..., require_ohlc=True, end_date=cutoff)`. The datetime index is naive UTC and must be strictly increasing. Required numeric fields: `O`, `H`, `L`, `C`.
+Loaded via `load_data_aligned(..., require_ohlc=True, start_date=window_start, end_date=cutoff)`. The start date is inclusive and the register cutoff is exclusive. The datetime index is naive UTC and must be strictly increasing. Required numeric fields: `O`, `H`, `L`, `C`.
 
 ## Event Observation
 
@@ -33,7 +33,7 @@ The horizon counts bars including the selected starting bar. An included event t
 
 Long and short summaries report `count`, `mean`, `median`, and sample standard deviation of direction-adjusted changes. Neutral reference rows report the same statistics over raw price changes and never enter the directional summaries. Exclusions are reported by status. Empty groups use `null` statistics and count zero.
 
-When sign permutations are requested, the report also contains the observed mean direction-adjusted change and one-sided upper-tail probability from seeded shuffles of the included long/short labels. Each shuffle preserves the observed label counts and all event price changes; neutral events are excluded. The plus-one correction is `(exceedances + 1) / (permutations + 1)`.
+When sign permutations are requested, the report also contains the observed mean direction-adjusted change and one-sided upper-tail probability from seeded shuffles of the included long/short labels. Each shuffle preserves the observed label counts and all event price changes; neutral events are excluded. Interpretation assumes the directional labels are exchangeable across included events under the null, conditional on their observed counts. The plus-one correction is `(exceedances + 1) / (permutations + 1)`.
 
 ## Registered Analysis Identity
 
