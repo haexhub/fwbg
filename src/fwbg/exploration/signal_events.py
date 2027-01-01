@@ -243,6 +243,10 @@ def _sign_permutation_test(rows: list[dict], count: int, seed: int) -> dict:
             "short_count": int((signs == -1).sum()),
             "permutations": count,
             "seed": seed,
+            "exchangeability_assumption": (
+                "Conditional on the observed long/short counts, directional labels "
+                "are exchangeable across included events under the null."
+            ),
             "observed_mean": None,
             "upper_tail_p_value": None,
             "status": "requires both long and short events",
@@ -266,6 +270,10 @@ def _sign_permutation_test(rows: list[dict], count: int, seed: int) -> dict:
         "short_count": int((signs == -1).sum()),
         "permutations": count,
         "seed": seed,
+        "exchangeability_assumption": (
+            "Conditional on the observed long/short counts, directional labels are "
+            "exchangeable across included events under the null."
+        ),
         "observed_mean": observed,
         "upper_tail_p_value": (at_least_observed + 1) / (count + 1),
         "status": "ok",

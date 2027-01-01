@@ -83,6 +83,7 @@ def test_sign_permutation_preserves_direction_counts_and_is_reproducible():
     assert first["count"] == 2
     assert first["long_count"] == first["short_count"] == 1
     assert first["observed_mean"] == 0.5
+    assert "labels are exchangeable" in first["exchangeability_assumption"]
     assert 0.45 < first["upper_tail_p_value"] < 0.55
 
 

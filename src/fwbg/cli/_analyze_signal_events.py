@@ -29,7 +29,7 @@ def add_signal_event_arguments(parser) -> None:
         "--sign-permutations",
         type=int,
         default=0,
-        help="Optional fixed-count directional-label permutations for a one-sided event test",
+        help="Optional one-sided label permutations (assumes exchangeable directions, given counts)",
     )
     group.add_argument(
         "--permutation-seed",
