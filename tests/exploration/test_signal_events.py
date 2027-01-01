@@ -150,6 +150,28 @@ def test_cutoff_stops_signal_reader_before_later_rows(tmp_path):
     assert events["event_id"].tolist() == ["before"]
 
 
+def test_signal_reader_excludes_events_before_registered_window_start(tmp_path):
+    path = tmp_path / "events.csv"
+    path.write_text(
+        "timestamp,direction,event_id\n"
+        "2024-01-01T23:59:00Z,long,outside\n"
+        "2024-01-02T00:00:00Z,short,at-start\n",
+        encoding="utf-8",
+    )
+    events = load_signal_events(str(path), start_date="2024-01-02")
+    assert events["event_id"].tolist() == ["at-start"]
+
+
+def test_signal_order_is_checked_across_rows_before_window_start(tmp_path):
+    path = tmp_path / "events.csv"
+    path.write_text(
+        "timestamp,direction\n2024-01-02T00:00:00Z,long\n2024-01-01T00:00:00Z,short\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="increasing"):
+        load_signal_events(str(path), start_date="2024-01-03")
+
+
 def test_horizon_must_be_positive():
     with pytest.raises(ValueError, match="positive"):
         analyze_signal_events(_bars([], [], []), _events([]), horizon=0)

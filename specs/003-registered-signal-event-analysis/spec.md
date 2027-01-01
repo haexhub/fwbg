@@ -70,6 +70,7 @@ A researcher gets a clear error when the signal file has invalid timestamps, dup
 - **FR-004**: The system MUST report event-level direction-adjusted price changes and descriptive summaries with the number of included and excluded events.
 - **FR-005**: The system MUST label the output as descriptive event evidence and MUST NOT calculate or claim fills, transaction costs, sizing, profit and loss, equity curves, or tradable performance.
 - **FR-006**: The system MUST pass through the existing private research register gate, record the analysis with its research card and note, and restrict development inputs to observations before the card cutoff.
+- **FR-006a**: When the registered analysis window has a start date, signal events before that inclusive start boundary MUST be excluded so they cannot be mapped to the first in-window market bar.
 - **FR-007**: The system MUST preserve the existing range-breakout analysis behavior.
 - **FR-008**: The system MUST provide deterministic, hand-calculable analysis behavior for a fixed input series and horizon.
 - **FR-009**: When requested, the system MUST provide a deterministic one-sided sign-label permutation test that preserves event price changes and the observed long/short counts; neutral events MUST stay outside this test.

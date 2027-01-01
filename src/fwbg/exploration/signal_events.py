@@ -36,7 +36,11 @@ def _utc_naive(value: object, *, timezone: str | None, field: str) -> pd.Timesta
 
 
 def load_signal_events(
-    path: str, *, timezone: str | None = None, end_date: str | None = None
+    path: str,
+    *,
+    timezone: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> pd.DataFrame:
     """Load pre-cutoff `timestamp,direction[,event_id]` signal rows only.
 
@@ -51,6 +55,8 @@ def load_signal_events(
     event_ids: list[str] = []
     directions: list[str] = []
     cutoff = pd.Timestamp(end_date) if end_date else None
+    start = pd.Timestamp(start_date) if start_date else None
+    previous_timestamp: pd.Timestamp | None = None
     seen_ids: set[str] = set()
     try:
         with source:
@@ -65,12 +71,15 @@ def load_signal_events(
                 timestamp = _utc_naive(
                     row.get("timestamp"), timezone=timezone, field="signal"
                 )
-                if timestamps and timestamp == timestamps[-1]:
+                if previous_timestamp is not None and timestamp == previous_timestamp:
                     raise ValueError("signal timestamps must be unique")
-                if timestamps and timestamp < timestamps[-1]:
+                if previous_timestamp is not None and timestamp < previous_timestamp:
                     raise ValueError("signal timestamps must be strictly increasing")
+                previous_timestamp = timestamp
                 if cutoff is not None and timestamp >= cutoff:
                     break
+                if start is not None and timestamp < start:
+                    continue
                 direction = (row.get("direction") or "").strip().lower()
                 if direction not in {"long", "short", "neutral"}:
                     raise ValueError(f"unsupported signal direction: {direction!r}")

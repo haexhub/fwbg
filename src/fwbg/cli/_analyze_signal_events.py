@@ -103,7 +103,10 @@ def write_signal_event_report(market_file, signal_file, output, args, window):
     if bars is None or bars.empty:
         raise ValueError(f"{market_file} has no OHLC data in the registered window")
     events = load_signal_events(
-        signal_file, timezone=args.signal_timezone, end_date=window["end_date"]
+        signal_file,
+        timezone=args.signal_timezone,
+        start_date=window["start_date"],
+        end_date=window["end_date"],
     )
     result = analyze_signal_events(
         bars,
