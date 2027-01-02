@@ -73,10 +73,10 @@ def test_sign_permutation_preserves_direction_counts_and_is_reproducible():
         ]
     )
     first = analyze_signal_events(
-        bars, events, horizon=1, sign_permutations=1000, permutation_seed=1164
+        bars, events, horizon=1, sign_permutations=1000, permutation_seed=17
     )["sign_permutation"]
     second = analyze_signal_events(
-        bars, events, horizon=1, sign_permutations=1000, permutation_seed=1164
+        bars, events, horizon=1, sign_permutations=1000, permutation_seed=17
     )["sign_permutation"]
 
     assert first == second

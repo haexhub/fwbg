@@ -105,7 +105,7 @@ def analyze_signal_events(
     horizon: int,
     end_date: str | None = None,
     sign_permutations: int = 0,
-    permutation_seed: int = 1164,
+    permutation_seed: int = 0,
 ) -> dict:
     """Describe direction-adjusted open-to-close movement for fixed bar windows.
 

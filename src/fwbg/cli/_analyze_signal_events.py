@@ -34,8 +34,8 @@ def add_signal_event_arguments(parser) -> None:
     group.add_argument(
         "--permutation-seed",
         type=int,
-        default=1164,
-        help="Deterministic seed for --sign-permutations (default: 1164)",
+        default=0,
+        help="Deterministic seed for --sign-permutations (default: 0)",
     )
 
 
