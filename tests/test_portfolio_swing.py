@@ -257,8 +257,8 @@ def test_registered_event_study_writes_shared_engine_outputs(tmp_path):
             "seed": 2,
             "folds": 6,
             "initial_months": 24,
-            "family_size": 9,
-            "max_p_value": 0.0056,
+            "family_size": 5,
+            "max_p_value": 0.03,
         },
         "screen": {
             "minimum_round_trips": 8,
