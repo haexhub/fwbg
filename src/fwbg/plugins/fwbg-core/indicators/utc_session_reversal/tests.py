@@ -1,8 +1,8 @@
 """Tests for the UTC session reversal indicator."""
 
+import numpy as np
 import pandas as pd
 import pytest
-import numpy as np
 
 from fwbg.plugins import import_plugin_module
 
