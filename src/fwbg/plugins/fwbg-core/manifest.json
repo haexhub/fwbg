@@ -5,8 +5,8 @@
   "author": "fwbg-team",
   "license": "MIT",
   "plugins": {
-    "indicators": ["ema", "sma", "adx", "macd", "cci", "aroon", "efficiency_ratio", "supertrend", "momentum", "volatility", "time_season", "price_action", "opening_range"],
-    "exit_strategies": ["fixed"],
+    "indicators": ["ema", "sma", "adx", "macd", "cci", "aroon", "efficiency_ratio", "supertrend", "momentum", "volatility", "time_season", "price_action", "opening_range", "utc_session_reversal"],
+    "exit_strategies": ["fixed", "signal_exit"],
     "risk_management": ["kelly", "vol_targeted_kelly"],
     "models": ["xgboost"],
     "entry_modifiers": ["scale_in"]
