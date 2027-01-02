@@ -37,7 +37,7 @@ def test_boundary_flags_follow_only_completed_prior_session():
 
 def test_first_row_at_session_boundary_remains_nan():
     frame = hourly().loc["2024-01-01 16:00":]
-    result = Indicator().compute(frame)
+    result = Indicator().compute(frame, reversal_start_hour=5, reversal_end_hour=17)
 
     assert result.iloc[0][list(mod.OUTPUT_COLUMNS)].isna().all()
 
