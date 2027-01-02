@@ -70,7 +70,9 @@ class UTCSessionReversalIndicator(BaseIndicator):
         session_returns: dict[pd.Timestamp, float] = {}
         for day in pd.DatetimeIndex(timestamps.normalize().unique()):
             start = day + pd.Timedelta(hours=reversal_start_hour)
-            expected = pd.date_range(start, periods=duration_minutes // bar_minutes, freq=bar_delta)
+            expected = pd.date_range(
+                start, periods=duration_minutes // bar_minutes, freq=bar_delta
+            )
             if not all(stamp in index_set for stamp in expected):
                 continue
             session_opens = opens.reindex(expected).to_numpy()
@@ -94,16 +96,26 @@ class UTCSessionReversalIndicator(BaseIndicator):
             if minute != 0:
                 continue
             if hour == reversal_start_hour:
-                prior_return = session_returns.get(close_time.normalize() - pd.Timedelta(days=1))
+                prior_return = session_returns.get(
+                    close_time.normalize() - pd.Timedelta(days=1)
+                )
                 if prior_return is not None and prior_return < 0:
                     result.iloc[i, result.columns.get_loc("utc_session_long")] = 1.0
-                    result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = 1.0
+                    result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = (
+                        1.0
+                    )
                 elif prior_return is not None and prior_return > 0:
                     result.iloc[i, result.columns.get_loc("utc_session_short")] = 1.0
-                    result.iloc[i, result.columns.get_loc("utc_session_exit_long")] = 1.0
+                    result.iloc[i, result.columns.get_loc("utc_session_exit_long")] = (
+                        1.0
+                    )
                 else:
-                    result.iloc[i, result.columns.get_loc("utc_session_exit_long")] = 1.0
-                    result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = 1.0
+                    result.iloc[i, result.columns.get_loc("utc_session_exit_long")] = (
+                        1.0
+                    )
+                    result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = (
+                        1.0
+                    )
             elif hour == reversal_end_hour:
                 result.iloc[i, result.columns.get_loc("utc_session_long")] = 1.0
                 result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = 1.0
