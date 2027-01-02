@@ -49,6 +49,18 @@ PARAMS = {
 # opening_range leaves them out of shift_features (ORB_SIGNAL_SUFFIXES).
 UNPROBED_SUFFIXES = {"opening_range": ("_retest_bull", "_retest_bear")}
 
+# These boundary flags depend on completed earlier bars and are emitted on the
+# current boundary row, so a perturbation of that row's prices must not change
+# them. Their indicator-specific tests verify the session transition timing.
+PREVIOUS_BAR_SIGNAL_COLUMNS = {
+    "utc_session_reversal": {
+        "utc_session_long",
+        "utc_session_short",
+        "utc_session_exit_long",
+        "utc_session_exit_short",
+    }
+}
+
 # Calendar plugins whose inputs are external (event file, loaded macro columns):
 # their calendar columns are checked in their own test modules.
 EXTERNAL_INPUTS = {"scheduled_events", "rebalancing_pressure"}
@@ -171,10 +183,14 @@ def test_declared_signal_columns_are_unshifted(name):
     found = probe(name)
     calendar = set(found["calendar"])
     unprobed = UNPROBED_SUFFIXES.get(name, ())
+    previous_bar = PREVIOUS_BAR_SIGNAL_COLUMNS.get(name, set())
     shifted = sorted(
         c
         for c in found["signals"]
-        if c not in calendar and c not in found["own_bar"] and not c.endswith(unprobed)
+        if c not in calendar
+        and c not in previous_bar
+        and c not in found["own_bar"]
+        and not c.endswith(unprobed)
     )
     assert not shifted, (
         f"{name}: declared signal columns that do not read their own bar: {shifted}"
