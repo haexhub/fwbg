@@ -58,6 +58,32 @@ def test_zero_prior_session_return_exits_both_sides_without_entry():
     assert boundary["utc_session_exit_short"] == 1.0
 
 
+def test_missing_boundary_bar_emits_transition_at_first_available_close():
+    frame = hourly().drop(pd.Timestamp("2024-01-02 16:00"))
+    result = Indicator().compute(frame)
+
+    # The 17:00 boundary bar is absent. Bar 17:00–18:00 is the first
+    # available close after the boundary, so it emits the delayed transition.
+    boundary = result.loc["2024-01-02 17:00"]
+    assert boundary["utc_session_long"] == 1.0
+    assert boundary["utc_session_exit_short"] == 1.0
+
+
+def test_gap_across_multiple_boundaries_exits_both_sides_without_entry():
+    frame = hourly().drop(
+        pd.date_range("2024-01-01 16:00", "2024-01-02 04:00", freq="h")
+    )
+    result = Indicator().compute(frame)
+
+    # This gap crosses both 17:00 and the next 05:00 boundary. The indicator
+    # cannot know which intermediate position transitions were executable.
+    boundary = result.loc["2024-01-02 05:00"]
+    assert boundary["utc_session_long"] == 0.0
+    assert boundary["utc_session_short"] == 0.0
+    assert boundary["utc_session_exit_long"] == 1.0
+    assert boundary["utc_session_exit_short"] == 1.0
+
+
 def test_prefix_is_stable_and_aware_indexes_are_normalized_to_utc():
     frame = hourly()
     full = Indicator().compute(frame)

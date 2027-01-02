@@ -91,13 +91,28 @@ class UTCSessionReversalIndicator(BaseIndicator):
             result.iloc[0] = np.nan
         close_times = timestamps + bar_delta
         for i, close_time in enumerate(close_times):
-            hour = close_time.hour
-            minute = close_time.minute
-            if minute != 0:
+            if i == 0:
                 continue
+            previous_close = close_times[i - 1]
+            crossed = []
+            for boundary_hour in (reversal_start_hour, reversal_end_hour):
+                boundary = close_time.normalize() + pd.Timedelta(hours=boundary_hour)
+                if boundary > close_time:
+                    boundary -= pd.Timedelta(days=1)
+                if previous_close < boundary <= close_time:
+                    crossed.append((boundary_hour, boundary))
+
+            if not crossed:
+                continue
+            if len(crossed) > 1:
+                result.iloc[i, result.columns.get_loc("utc_session_exit_long")] = 1.0
+                result.iloc[i, result.columns.get_loc("utc_session_exit_short")] = 1.0
+                continue
+
+            hour, boundary = crossed[0]
             if hour == reversal_start_hour:
                 prior_return = session_returns.get(
-                    close_time.normalize() - pd.Timedelta(days=1)
+                    boundary.normalize() - pd.Timedelta(days=1)
                 )
                 if prior_return is not None and prior_return < 0:
                     result.iloc[i, result.columns.get_loc("utc_session_long")] = 1.0
