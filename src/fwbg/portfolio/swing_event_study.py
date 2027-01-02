@@ -33,6 +33,7 @@ def run_event_open_close_study(
     if any(case.get("rule") != "close_below_previous_open_close" for case in cases):
         raise ValueError("event cases must use the shared previous-close rule")
     validation = protocol["validation"]
+    screen_config = protocol["screen"]
     if (
         any(
             not isinstance(validation[name], int) or validation[name] < 1
@@ -42,6 +43,12 @@ def run_event_open_close_study(
         or validation["seed"] < 0
         or validation["initial_months"] < 24
         or not 0 < validation["max_p_value"] <= 1
+        or screen_config["minimum_round_trips"] < 1
+        or screen_config["minimum_mean_return"] < 0
+        or screen_config["minimum_half_mean_return"] < 0
+        or screen_config["minimum_sharpe"] < 0
+        or not 0 < screen_config["maximum_drawdown"] < 1
+        or not 0 <= screen_config["minimum_fold_fraction"] <= 1
     ):
         raise ValueError("event validation settings are invalid")
     try:
@@ -200,22 +207,31 @@ def run_event_open_close_study(
     control = results[control_rule]
     event_metrics = event["metrics"]
     screen = {
-        "minimum_round_trips": event["round_trips"] >= 100,
+        "minimum_round_trips": (
+            event["round_trips"] >= screen_config["minimum_round_trips"]
+        ),
         "positive_mean_above_control": bool(
             event["mean_return"] is not None
             and control["mean_return"] is not None
-            and event["mean_return"] > 0
+            and event["mean_return"] > screen_config["minimum_mean_return"]
             and event["mean_return"] > control["mean_return"]
         ),
         "positive_means_both_halves": bool(
             event["early_mean_return"] is not None
             and event["late_mean_return"] is not None
-            and event["early_mean_return"] > 0
-            and event["late_mean_return"] > 0
+            and event["early_mean_return"] > screen_config["minimum_half_mean_return"]
+            and event["late_mean_return"] > screen_config["minimum_half_mean_return"]
         ),
-        "minimum_sharpe": (event_metrics["sharpe_excess_cash"] or 0) >= 0.5,
-        "maximum_drawdown": abs(event_metrics["max_drawdown"]) <= 0.3,
-        "minimum_positive_fold_fraction": positive_folds / fold_count >= 0.6,
+        "minimum_sharpe": (
+            (event_metrics["sharpe_excess_cash"] or 0)
+            >= screen_config["minimum_sharpe"]
+        ),
+        "maximum_drawdown": (
+            abs(event_metrics["max_drawdown"]) <= screen_config["maximum_drawdown"]
+        ),
+        "minimum_positive_fold_fraction": (
+            positive_folds / fold_count >= screen_config["minimum_fold_fraction"]
+        ),
         "family_adjusted_event_vs_control_p": adjusted_p <= validation["max_p_value"],
     }
     summary = {
