@@ -6,6 +6,8 @@ signal. Decisions use a completed bar close and should normally fill at the
 next bar's open with ``signal_exit.entry_delay=1``.
 """
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -32,7 +34,7 @@ class UTCSessionReversalIndicator(BaseIndicator):
         reversal_start_hour: int = 0,
         reversal_end_hour: int = 12,
         bar_minutes: int = 60,
-        **params,
+        **params: Any,
     ) -> pd.DataFrame:
         """Return boundary flags using only completed, contiguous prior sessions."""
         if not 0 <= reversal_start_hour < 24 or not 0 <= reversal_end_hour < 24:
@@ -151,21 +153,21 @@ class UTCSessionReversalIndicator(BaseIndicator):
         return pd.concat([df, result], axis=1)
 
     @classmethod
-    def get_default_params(cls) -> dict:
+    def get_default_params(cls) -> dict[str, int]:
         return {
             "reversal_start_hour": 0,
             "reversal_end_hour": 12,
             "bar_minutes": 60,
         }
 
-    def get_feature_columns(self, params=None) -> list[str]:
+    def get_feature_columns(self, params: dict[str, Any] | None = None) -> list[str]:
         return list(OUTPUT_COLUMNS)
 
-    def get_signal_columns(self, params=None) -> list[str]:
+    def get_signal_columns(self, params: dict[str, Any] | None = None) -> list[str]:
         return list(OUTPUT_COLUMNS)
 
     @classmethod
-    def get_param_schema(cls) -> dict:
+    def get_param_schema(cls) -> dict[str, dict[str, str | int]]:
         return {
             "reversal_start_hour": {"type": "int", "default": 0, "min": 0, "max": 23},
             "reversal_end_hour": {"type": "int", "default": 12, "min": 0, "max": 23},
