@@ -56,6 +56,33 @@ def test_analysis_without_research_id_is_refused(tmp_path, gated, capsys):
     assert not (tmp_path / "out").exists()
 
 
+def test_check_validates_without_reading_or_recording(tmp_path, gated, capsys):
+    market = tmp_path / "EURUSD_HOUR_1.csv"
+    market.write_text("not a market csv; check must not read it", encoding="utf-8")
+    output = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        run_analyze(
+            [
+                str(market),
+                "--signal-file",
+                str(tmp_path / "missing-signals.csv"),
+                "--event-horizon",
+                "3",
+                "--output-dir",
+                str(output),
+                "--research-id",
+                "S-0007",
+                "--note",
+                "preflight descriptive event study",
+                "--check",
+            ]
+        )
+    assert exc.value.code == 0
+    assert "Research gate: allowed (iteration)" in capsys.readouterr().out
+    assert read_trials(gated / LEDGER_FILENAME) == []
+    assert not output.exists()
+
+
 def test_analysis_reads_only_data_before_the_cutoff_and_is_recorded(tmp_path, gated):
     result = analyze(tmp_path, "--research-id", "S-0007", "--note", "TP/SL ranges")
 
@@ -262,6 +289,80 @@ def test_phase_study_is_one_trial_over_all_assets_before_the_cutoff(
     assert config["strategy"]["analysis"] == name
     assert config["strategy"]["timeframe"] == "HOUR_4"
     assert config["strategy"]["study"]["split"] == "2025-01-01"
+
+
+def test_registered_signal_event_analysis_applies_cutoff_and_records(tmp_path, gated):
+    market = tmp_path / "EURUSD_HOUR_1.csv"
+    write_csv(market)
+    signals = tmp_path / "events.csv"
+    signals.write_text(
+        "timestamp,direction,event_id\n"
+        "2025-04-02T00:00:00Z,long,before\n"
+        "2025-05-01T00:00:00Z,short,after\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "signal-out"
+    run_analyze(
+        [
+            str(market),
+            "--signal-file",
+            str(signals),
+            "--event-horizon",
+            "3",
+            "--sign-permutations",
+            "1000",
+            "--output-dir",
+            str(output),
+            "--research-id",
+            "S-0007",
+            "--note",
+            "measure a predeclared timestamped event response",
+        ]
+    )
+
+    report = next(output.glob("S-0007/T-*/EURUSD.signal-events.json"))
+    result = json.loads(report.read_text(encoding="utf-8"))
+    assert result["event_count"] == 1
+    assert result["included_count"] == 1
+    assert result["window"] == {"start": None, "end": CUTOFF}
+    assert result["sign_permutation"]["permutations"] == 1000
+    [trial] = read_trials(gated / LEDGER_FILENAME)
+    assert trial.window == {"start": None, "end": CUTOFF}
+    assert trial.note == "measure a predeclared timestamped event response"
+    assert trial.metrics == {}
+    config = json.loads(
+        (
+            gated / "configs" / f"{trial.fingerprint.removeprefix('sha256:')}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert config["strategy"]["signal_event"]["signal_file"] == str(signals.resolve())
+    assert config["strategy"]["signal_event"]["event_horizon"] == 3
+    assert config["strategy"]["signal_event"]["sign_permutations"] == 1000
+    assert config["strategy"]["signal_event"]["permutation_seed"] == 0
+
+
+def test_signal_event_analysis_is_gated_before_signal_file_read(
+    tmp_path, gated, capsys
+):
+    market = tmp_path / "EURUSD_HOUR_1.csv"
+    write_csv(market)
+    with pytest.raises(SystemExit) as exc:
+        run_analyze(
+            [
+                str(market),
+                "--signal-file",
+                str(tmp_path / "does-not-exist.csv"),
+                "--event-horizon",
+                "3",
+                "--output-dir",
+                str(tmp_path / "signal-out"),
+                "--note",
+                "must be denied before reading signal input",
+            ]
+        )
+    assert exc.value.code == 2
+    assert "missing_research_id" in capsys.readouterr().err
+    assert not (tmp_path / "signal-out").exists()
 
 
 @pytest.mark.parametrize(
