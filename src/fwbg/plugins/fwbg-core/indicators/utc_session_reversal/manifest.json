@@ -1,0 +1,7 @@
+{
+  "name": "utc_session_reversal",
+  "version": "1.0.0",
+  "description": "Causal entry and exit flags for a long session and a lagged same-session reversal",
+  "phase": "indicators",
+  "benefits_from_stationary": false
+}
