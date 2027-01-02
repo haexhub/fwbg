@@ -163,6 +163,8 @@ def analyze_signal_events(
             "end_close": None,
             "raw_price_change": None,
             "direction_adjusted_change": None,
+            "raw_return_pct": None,
+            "direction_adjusted_return_pct": None,
         }
         if start >= len(bars_index):
             row["status"] = "no_eligible_bar"
@@ -174,6 +176,7 @@ def analyze_signal_events(
             start_open = float(bars["O"].iloc[start])
             end_close = float(bars["C"].iloc[end])
             raw_change = end_close - start_open
+            raw_return_pct = (end_close / start_open - 1.0) * 100.0
             sign = {"long": 1.0, "short": -1.0, "neutral": None}[event["direction"]]
             row.update(
                 status="included",
@@ -184,6 +187,10 @@ def analyze_signal_events(
                 raw_price_change=raw_change,
                 direction_adjusted_change=(
                     raw_change * sign if sign is not None else None
+                ),
+                raw_return_pct=raw_return_pct,
+                direction_adjusted_return_pct=(
+                    raw_return_pct * sign if sign is not None else None
                 ),
             )
         rows.append(row)
@@ -212,6 +219,27 @@ def analyze_signal_events(
             "median": float(selected.median()) if len(selected) else None,
             "std": float(selected.std(ddof=1)) if len(selected) > 1 else None,
         }
+        return_column = (
+            "raw_return_pct"
+            if direction == "neutral"
+            else "direction_adjusted_return_pct"
+        )
+        selected_returns = (
+            observations[
+                (observations["direction"] == direction)
+                & (observations["status"] == "included")
+            ][return_column]
+            .dropna()
+            .astype(float)
+            if not observations.empty
+            else pd.Series(dtype=float)
+        )
+        summaries[direction]["mean_return_pct"] = (
+            float(selected_returns.mean()) if len(selected_returns) else None
+        )
+        summaries[direction]["median_return_pct"] = (
+            float(selected_returns.median()) if len(selected_returns) else None
+        )
     excluded = {
         status: int((observations["status"] == status).sum())
         if not observations.empty
@@ -249,6 +277,18 @@ def analyze_signal_events(
                     and row["status"] == "included"
                     and row[value_key] is not None
                 ]
+                return_key = (
+                    "raw_return_pct"
+                    if direction == "neutral"
+                    else "direction_adjusted_return_pct"
+                )
+                selected_returns = [
+                    float(row[return_key])
+                    for row in group_rows
+                    if row["direction"] == direction
+                    and row["status"] == "included"
+                    and row[return_key] is not None
+                ]
                 group_summary[direction] = {
                     "count": len(selected),
                     "mean": float(np.mean(selected)) if selected else None,
@@ -256,6 +296,12 @@ def analyze_signal_events(
                     "std": float(np.std(selected, ddof=1))
                     if len(selected) > 1
                     else None,
+                    "mean_return_pct": (
+                        float(np.mean(selected_returns)) if selected_returns else None
+                    ),
+                    "median_return_pct": (
+                        float(np.median(selected_returns)) if selected_returns else None
+                    ),
                 }
             group_summaries[group] = group_summary
         result["group_summaries"] = group_summaries

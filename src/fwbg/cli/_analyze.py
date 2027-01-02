@@ -38,6 +38,7 @@ from fwbg.exploration.swing_range import SwingRangeStudy
 from fwbg.exploration.triangle import TriangleStudy
 from fwbg.research.analysis import analysis_config, record_analysis
 from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
+from fwbg.cli._analyze_gate import check_analysis
 
 
 def run_analyze(argv):
@@ -151,6 +152,11 @@ Examples:
     )
     group.add_argument("--note", help="one line: what the analysis is for")
     group.add_argument("--reason", help="why an identical analysis runs again")
+    group.add_argument(
+        "--check",
+        action="store_true",
+        help="check the analysis against the register without reading study data or recording a trial",
+    )
     args = parser.parse_args(argv)
 
     signal_event_mode = validate_signal_event_args(args, parser)
@@ -270,6 +276,8 @@ Examples:
         if problem:
             parser.error(problem)
     window = {"start_date": strategy.start_date, "end_date": strategy.end_date}
+    if args.check and not gate_enabled():
+        parser.error(f"--check needs the research gate ({GATE_ENV} is off)")
     if signal_event_mode:
         signal_path = os.path.abspath(args.signal_file)
         config = signal_event_config(args, files[0], strategy, timeframe, window)
@@ -278,6 +286,8 @@ Examples:
             write_signal_event_report(files[0], signal_path, output, args, allowed)
 
         if gate_enabled():
+            if args.check:
+                check_analysis(args, config, files)
             _record_analysis(
                 args,
                 config,
@@ -318,6 +328,8 @@ Examples:
             def produce_quiet(output: Path, allowed: dict[str, str | None]) -> None:
                 _write_quiet_report(files, output, quiet_study, args, allowed)
 
+            if args.check:
+                check_analysis(args, config, files)
             _record_analysis(
                 args,
                 config,
@@ -340,10 +352,14 @@ Examples:
                     study,
                 )
 
+            if args.check:
+                check_analysis(args, config, files)
             _record_analysis(
                 args, config, files, event_reports=(Path(args.output_dir), produce)
             )
             return
+        if args.check:
+            check_analysis(args, config, files)
         _, window = _record_analysis(args, config, files)
     else:
         print(

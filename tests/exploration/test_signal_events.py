@@ -43,9 +43,14 @@ def test_first_eligible_bar_and_direction_adjusted_horizon():
     assert long["start_bar_timestamp_utc"] == "2024-01-02T14:15:00"
     assert long["end_close"] == 105
     assert long["direction_adjusted_change"] == 4
+    assert long["direction_adjusted_return_pct"] == pytest.approx(100 * 4 / 101)
     assert short["start_bar_timestamp_utc"] == "2024-01-02T14:30:00"
     assert short["direction_adjusted_change"] == -1
+    assert short["direction_adjusted_return_pct"] == pytest.approx(-100 / 103)
     assert result["summaries"]["long"]["count"] == 1
+    assert result["summaries"]["long"]["mean_return_pct"] == pytest.approx(
+        100 * 4 / 101
+    )
 
 
 def test_neutral_reference_keeps_raw_change_out_of_directional_measure():
@@ -79,13 +84,16 @@ def test_group_summaries_compare_event_and_reference_populations():
     )
     result = analyze_signal_events(bars, events, horizon=1)
 
-    assert result["group_summaries"]["monday_down"]["long"] == {
-        "count": 1,
-        "mean": 2.0,
-        "median": 2.0,
-        "std": None,
-    }
+    monday = result["group_summaries"]["monday_down"]["long"]
+    assert monday["count"] == 1
+    assert monday["mean"] == 2.0
+    assert monday["std"] is None
+    assert monday["mean_return_pct"] == pytest.approx(2.0)
+    assert monday["median_return_pct"] == pytest.approx(2.0)
     assert result["group_summaries"]["other_down"]["long"]["mean"] == 4.0
+    assert result["group_summaries"]["other_down"]["long"][
+        "mean_return_pct"
+    ] == pytest.approx(100 * 4 / 105)
 
 
 def test_sign_permutation_preserves_direction_counts_and_is_reproducible():

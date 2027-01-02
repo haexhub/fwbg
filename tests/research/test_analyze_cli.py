@@ -56,6 +56,33 @@ def test_analysis_without_research_id_is_refused(tmp_path, gated, capsys):
     assert not (tmp_path / "out").exists()
 
 
+def test_check_validates_without_reading_or_recording(tmp_path, gated, capsys):
+    market = tmp_path / "EURUSD_HOUR_1.csv"
+    market.write_text("not a market csv; check must not read it", encoding="utf-8")
+    output = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        run_analyze(
+            [
+                str(market),
+                "--signal-file",
+                str(tmp_path / "missing-signals.csv"),
+                "--event-horizon",
+                "3",
+                "--output-dir",
+                str(output),
+                "--research-id",
+                "S-0007",
+                "--note",
+                "preflight descriptive event study",
+                "--check",
+            ]
+        )
+    assert exc.value.code == 0
+    assert "Research gate: allowed (iteration)" in capsys.readouterr().out
+    assert read_trials(gated / LEDGER_FILENAME) == []
+    assert not output.exists()
+
+
 def test_analysis_reads_only_data_before_the_cutoff_and_is_recorded(tmp_path, gated):
     result = analyze(tmp_path, "--research-id", "S-0007", "--note", "TP/SL ranges")
 
