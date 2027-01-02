@@ -166,7 +166,13 @@ def test_cutoff_and_incomplete_windows_are_counted():
 @pytest.mark.parametrize(
     "content,timezone,error",
     [
-        ("timestamp,direction\n2024-01-01,long\n", None, "UTC offset"),
+        ("timestamp,direction\n2024-01-01,long\n", None, "full date and time"),
+        (
+            "timestamp,direction,direction\n2024-01-01T10:00:00Z,long,short\n",
+            None,
+            "duplicate column",
+        ),
+        ("timestamp,direction\n10:30,long\n", "UTC", "full date and time"),
         (
             "timestamp,direction\n2024-01-01T00:00:00Z,long\n2024-01-01T00:00:00Z,short\n",
             None,

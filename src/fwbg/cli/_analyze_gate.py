@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fwbg.api.workspace import get_research_dir
 from fwbg.cli._analyze_phases import _file_symbol
-from fwbg.research.runs import ResearchRun, run_gated
+from fwbg.research.runs import ResearchRun, prepare_metadata, run_gated
 
 
 def check_analysis(args, config, files):
@@ -19,8 +19,9 @@ def check_analysis(args, config, files):
         reason=args.reason,
         check_only=True,
     )
+    metadata = prepare_metadata(config, config["timeframe"])
     run_gated(
         research,
-        lambda before_run: before_run(config, [_file_symbol(path) for path in files]),
+        lambda before_run: before_run(metadata, [_file_symbol(path) for path in files]),
     )
     raise SystemExit(0)

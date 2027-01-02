@@ -3,14 +3,24 @@
 from __future__ import annotations
 
 import csv
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
 
+_FULL_TIMESTAMP = re.compile(
+    r"\A\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}"
+    r"(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?\Z"
+)
+
 
 def _utc_naive(value: object, *, timezone: str | None, field: str) -> pd.Timestamp:
     """Normalize one timestamp to naive UTC, matching market-bar indexes."""
+    if not isinstance(value, str) or not _FULL_TIMESTAMP.fullmatch(value.strip()):
+        raise ValueError(
+            f"invalid {field} timestamp {value!r}; expected a full date and time"
+        )
     try:
         stamp = pd.Timestamp(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -62,8 +72,11 @@ def load_signal_events(
     try:
         with source:
             reader = csv.DictReader(source)
+            headers = reader.fieldnames or []
+            if len(headers) != len(set(headers)):
+                raise ValueError("signal file has duplicate column names")
             required = {"timestamp", "direction"}
-            missing = required - set(reader.fieldnames or [])
+            missing = required - set(headers)
             if missing:
                 raise ValueError(
                     f"signal file requires columns: {', '.join(sorted(missing))}"
@@ -93,7 +106,7 @@ def load_signal_events(
                 directions.append(direction)
                 group = row.get("group")
                 group = group.strip() if group is not None else ""
-                if "group" in (reader.fieldnames or []) and not group:
+                if "group" in headers and not group:
                     raise ValueError(f"empty signal group on row {row_number}")
                 groups.append(group or None)
     except (csv.Error, UnicodeError) as exc:

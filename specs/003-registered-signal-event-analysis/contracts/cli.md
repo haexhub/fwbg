@@ -6,16 +6,18 @@
 fwbg analyze MARKET_OHLC.csv --signal-file EVENTS.csv --event-horizon N
   [--signal-timezone IANA_ZONE]
   [--sign-permutations N --permutation-seed SEED]
-  --research-id S-NNNN --note TEXT [--reason TEXT]
+  --research-id S-NNNN --note TEXT [--reason TEXT] [--check]
 ```
 
 `--signal-file` and `--event-horizon` are required together. Exactly one market OHLC file is required. `--event-horizon` is a positive integer and includes the first eligible bar. `--signal-timezone` applies only when all signal timestamps are naive; offset-aware timestamps are converted to UTC.
 
 `--sign-permutations` optionally runs a deterministic one-sided upper-tail test by permuting long/short labels across included event changes while preserving their counts. It excludes neutral rows and assumes directional labels are exchangeable across included events under the null, conditional on their observed counts. `--permutation-seed` defaults to 0.
 
+`--check` validates the same canonical configuration and research gate as a real analysis, then exits without reading market or signal contents, writing a report, or recording a trial.
+
 ## Event input
 
-CSV header must include `timestamp,direction`; `event_id` is optional. Directions are `long`, `short`, or `neutral`. Rows must have strictly increasing timestamps. Events at or after the register cutoff are outside the analysis: the loader stops at the first event timestamp at the cutoff and does not inspect later rows.
+CSV header must include unique `timestamp,direction` column names; `event_id` is optional. Each timestamp must include a full calendar date and time. Directions are `long`, `short`, or `neutral`. Rows must have strictly increasing timestamps. Events at or after the register cutoff are outside the analysis: the loader stops at the first event timestamp at the cutoff and does not inspect later rows.
 When the registered analysis window has a start date, events before that inclusive start boundary are omitted; they are not mapped to the first in-window bar.
 
 ## Measurement
