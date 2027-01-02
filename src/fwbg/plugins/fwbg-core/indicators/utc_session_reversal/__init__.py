@@ -45,6 +45,11 @@ class UTCSessionReversalIndicator(BaseIndicator):
         duration_minutes = duration_hours * 60
         if duration_minutes == 0 or duration_minutes % bar_minutes:
             raise ValueError("session duration must contain whole bars")
+        if (
+            reversal_start_hour * 60 % bar_minutes
+            or reversal_end_hour * 60 % bar_minutes
+        ):
+            raise ValueError("session boundaries must align to bar intervals")
 
         timestamps = pd.DatetimeIndex(df.index)
         if timestamps.tz is None:
