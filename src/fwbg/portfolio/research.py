@@ -22,9 +22,13 @@ from typing import Any, NamedTuple
 
 import pandas as pd
 
+from fwbg.api.workspace import get_research_dir
 from fwbg.research.analysis import holdout_cutoff, record_analysis
-from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled
-from fwbg.research.study import register_holdout_look
+from fwbg.research.card import CARD_ID_RE, load_card
+from fwbg.research.gate import check
+from fwbg.research.ledger import LEDGER_FILENAME, read_trials
+from fwbg.research.runs import GATE_ENV, GateDenied, gate_enabled, running_duplicates
+from fwbg.research.study import _request, register_holdout_look
 
 from .selection_run import check_holdout_inputs
 
@@ -46,6 +50,11 @@ def add_research_arguments(parser: argparse.ArgumentParser) -> None:
         "--note", help="one line: what changed since the last iteration and why"
     )
     group.add_argument("--reason", help="why an identical configuration runs again")
+    group.add_argument(
+        "--check",
+        action="store_true",
+        help="check the research gate without recording a trial or running the study",
+    )
 
 
 def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
@@ -59,9 +68,12 @@ def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
             needed to describe it cannot be read.
     """
     holdout = getattr(args, "holdout", False)
+    checking = getattr(args, "check", False)
     if not gate_enabled():
-        if holdout:
-            print("Portfolio error: --holdout needs the register", file=sys.stderr)
+        if holdout or checking:
+            print(
+                "Portfolio error: --holdout/--check need the register", file=sys.stderr
+            )
             raise SystemExit(2)
         print(
             f"Warning: {GATE_ENV}=off - this portfolio run is neither gated nor recorded",
@@ -77,6 +89,10 @@ def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
         )
         raise SystemExit(2) from None
     try:
+        if checking:
+            _check_portfolio_request(args, config, symbols)
+            print("Research check: allowed; no trial recorded")
+            return DataWindow()
         if holdout:
             cutoff = holdout_cutoff(args.research_id or "")
             config["end_date"] = check_holdout_inputs(args.config, args.output, cutoff)
@@ -106,6 +122,24 @@ def gate_portfolio_command(args: argparse.Namespace) -> DataWindow:
         print(f"Research: holdout look, trading from {cutoff}")
         return DataWindow(window["end_date"], cutoff)
     return DataWindow(None if args.command == "swing-study" else window["end_date"])
+
+
+def _check_portfolio_request(
+    args: argparse.Namespace, config: dict[str, Any], symbols: list[str]
+) -> None:
+    """Apply the same register decision as a run without writing a trial."""
+    research_dir = get_research_dir(create=False)
+    card = None
+    research_id = args.research_id
+    if research_id and CARD_ID_RE.fullmatch(research_id):
+        card = load_card(research_dir, research_id)
+    request = _request(research_id, config, symbols, args.note, args.reason)
+    trials = read_trials(research_dir / LEDGER_FILENAME)
+    decision = check(card, request, trials)
+    denials = list(decision.denials)
+    denials.extend(running_duplicates(research_dir, decision.fingerprint, args.reason))
+    if denials:
+        raise GateDenied(denials)
 
 
 def _describe(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:

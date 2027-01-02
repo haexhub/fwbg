@@ -20,6 +20,8 @@ RULES = (
     "breakout_trail",
     "pullback_ema",
     "pullback_trail",
+    "down_monday_open_close",
+    "down_weekday_open_close",
     "buy_hold",
 )
 
@@ -69,6 +71,7 @@ class SwingResult:
     signals: pd.DataFrame
     positions: pd.DataFrame
     bankrupt: bool = False
+    round_trips: pd.DataFrame | None = None
 
 
 def validate_bars(bars: pd.DataFrame) -> None:
@@ -159,8 +162,13 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
         bars = bars.loc[bars.index <= pd.Timestamp(end)]
     validate_bars(bars)
     features = indicators(bars)
+    event_rule = settings.rule in {
+        "down_monday_open_close",
+        "down_weekday_open_close",
+    }
+    warmup = 1 if event_rule else 201
     eligible = np.flatnonzero(
-        (bars.index >= pd.Timestamp(settings.start)) & (np.arange(len(bars)) >= 201)
+        (bars.index >= pd.Timestamp(settings.start)) & (np.arange(len(bars)) >= warmup)
     )
     if not len(eligible) or bars.index[eligible[0]] > pd.Timestamp(
         settings.start
@@ -177,6 +185,16 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
     trailing = settings.rule.endswith("trail")
     if settings.rule == "buy_hold":
         enter = np.ones(len(bars), dtype=bool)
+    elif settings.rule == "down_monday_open_close":
+        enter = (bars.bid_close.to_numpy() < bars.bid_close.shift(1).to_numpy()) & (
+            dates.dayofweek.to_numpy() == 0
+        )
+    elif settings.rule == "down_weekday_open_close":
+        enter = (
+            (bars.bid_close.to_numpy() < bars.bid_close.shift(1).to_numpy())
+            & (dates.dayofweek.to_numpy() >= 1)
+            & (dates.dayofweek.to_numpy() <= 4)
+        )
     else:
         family = settings.rule.split("_")[0]
         enter = features[f"{family}_entry"].to_numpy()
@@ -188,6 +206,8 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
     stop, high_water, sessions = float("nan"), 0.0, 0
     equity = [settings.capital]
     ledger, signal_rows, positions = [], [], []
+    round_trips = []
+    trade_entry_date, trade_entry_nav = None, None
     pending_exit = None
     bankrupt = False
     for i in range(first, len(bars)):
@@ -223,6 +243,7 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
             reason, target = "leverage_rebalance", settings.leverage
         pending_exit = None
         if target is not None:
+            nav_before_rebalance = cash + quantity * bid_open[i]
             cash, quantity, delta, fill, commission = rebalance(
                 cash, quantity, bid_open[i], ask, target, fee
             )
@@ -238,6 +259,8 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
                     }
                 )
             if reason == "entry":
+                trade_entry_date = day
+                trade_entry_nav = nav_before_rebalance
                 sessions = 0
                 high_water = bid_open[i]
                 stop = fill - 3 * atr[i - 1] if trailing else float("nan")
@@ -260,6 +283,29 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
             )
             cash += quantity * fill - commission
             quantity, sessions, stop = 0.0, 0, float("nan")
+        if quantity > 0 and event_rule:
+            cash, quantity, delta, fill, commission = rebalance(
+                cash, quantity, bid_close[i], bars.ask_close.iloc[i], 0.0, fee
+            )
+            if abs(delta) > 1e-10:
+                ledger.append(
+                    {
+                        "date": day,
+                        "reason": "session_close_exit",
+                        "quantity_change": delta,
+                        "fill": fill,
+                        "commission": commission,
+                        "spread_cost": 0.0,
+                    }
+                )
+                round_trips.append(
+                    {
+                        "entry_date": trade_entry_date,
+                        "exit_date": day,
+                        "return": cash / trade_entry_nav - 1.0,
+                    }
+                )
+                trade_entry_date, trade_entry_nav = None, None
         if quantity > 0:
             sessions += 1
             if settings.rule.startswith("rsi") and sessions >= 10:
@@ -320,4 +366,5 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
         pd.DataFrame(signal_rows),
         pd.DataFrame(positions),
         bankrupt,
+        pd.DataFrame(round_trips, columns=["entry_date", "exit_date", "return"]),
     )

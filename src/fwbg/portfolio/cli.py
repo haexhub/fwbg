@@ -198,6 +198,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "download-example"
         else gate_portfolio_command(args)
     )
+    if getattr(args, "check", False):
+        return
     try:
         if args.command == "download-example":
             from .download import prepare_example

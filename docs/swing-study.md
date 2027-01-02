@@ -31,6 +31,8 @@ are retained.
 | `breakout_trail` | Same | Trailing stop, three ATR(14) below the highest bid high since entry |
 | `pullback_ema` | EMA(50) above EMA(200), previous close below previous EMA(20), current close above EMA(20) | Close below EMA(50), then next open |
 | `pullback_trail` | Same | Three-ATR trailing stop |
+| `down_monday_open_close` | Monday bid close below the prior session bid close | Enter next session at ask open; exit that session at bid close |
+| `down_weekday_open_close` | Tuesday–Friday bid close below the prior session bid close | Enter next session at ask open; exit that session at bid close |
 
 Both RSI rules also exit at the next open after ten held sessions. EMA uses
 `adjust=False`; RSI and ATR use the installed `ta` implementations, also used
@@ -43,6 +45,12 @@ The ideas are adaptations, not claimed replications of the complete published
 systems: [Alvarez's RSI research](https://alvarezquanttrading.com/blog/rsi2-strategy-double-returns-with-a-simple-rule-change/),
 [Connors on dynamic exits](https://tradingmarkets.com/recent/dynamic_exits_how_to_properly_exit_a_trade-641067),
 and the [original Turtle rules](https://tradingblox.com/originalturtles/originalturtlerules.htm).
+
+The two `down_*_open_close` rules are registered event-study primitives. They
+need only the previous close for signal warm-up, do not require the 200-session
+indicator warm-up, and close at the same session's bid close. The rule names do
+not determine whether an experiment is a strategy pass; use the registered
+study path and a predeclared comparison population.
 
 ## Data and execution
 
@@ -138,6 +146,12 @@ has no separate forward sample and cannot establish a future drawdown ceiling.
 .venv/bin/python -m fwbg.cli portfolio swing-study \
   --protocol examples/portfolio/swing_v1_data_aligned.json \
   --output test_results/portfolio/swing_v1
+
+# Check the research register without recording or running the study.
+.venv/bin/python -m fwbg.cli portfolio swing-study \
+  --protocol examples/portfolio/swing_v1_data_aligned.json \
+  --output test_results/portfolio/swing_v1 \
+  --research-id S-NNNN --note "preflight" --check
 
 .venv/bin/pytest tests/test_portfolio_swing.py tests/test_portfolio.py \
   tests/test_portfolio_robustness.py tests/test_portfolio_search.py tests/test_cli.py -q

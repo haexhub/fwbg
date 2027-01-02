@@ -157,6 +157,63 @@ def test_rsi_time_exit_is_at_next_open_after_ten_sessions(flat_bars):
     assert result.ledger.iloc[-1].date == pd.Timestamp("2019-01-18")
 
 
+def test_down_monday_event_buys_next_open_and_sells_that_close():
+    """The registered event rule uses the Monday close only for Tuesday's entry."""
+    dates = pd.bdate_range("2019-01-04", periods=4)
+    close = pd.Series([100.0, 90.0, 105.0, 110.0], index=dates)
+    bars = bars_from_close(close)
+    bars.loc[dates[2], ["bid_open", "ask_open"]] = [95.0, 97.0]
+    bars.loc[dates[2], ["bid_close", "ask_close"]] = [105.0, 107.0]
+    bars.loc[dates[2], ["bid_high", "ask_high"]] = [105.0, 107.0]
+    bars.loc[dates[2], ["bid_low", "ask_low"]] = [95.0, 97.0]
+    result = run_swing(
+        bars,
+        SwingSettings(
+            "down_monday_open_close",
+            start=str(dates[2].date()),
+            end=str(dates[2].date()),
+            cost_bps=0,
+        ),
+    )
+    assert result.ledger.reason.tolist() == ["entry", "session_close_exit"]
+    assert result.ledger.fill.tolist() == [97.0, 105.0]
+    assert result.equity.iloc[-1] == pytest.approx(10000 * 105 / 97)
+    assert result.positions.iloc[-1].quantity == 0
+    assert result.round_trips.to_dict("records") == [
+        {
+            "entry_date": dates[2],
+            "exit_date": dates[2],
+            "return": pytest.approx(105 / 97 - 1),
+        }
+    ]
+
+
+def test_down_weekday_reference_includes_tuesday_through_friday_only():
+    """The control event is a down close on Tue-Fri, with entry next session."""
+    dates = pd.bdate_range("2019-01-04", periods=7)
+    close = pd.Series([110.0, 100.0, 95.0, 90.0, 85.0, 90.0, 95.0], index=dates)
+    bars = bars_from_close(close)
+    result = run_swing(
+        bars,
+        SwingSettings(
+            "down_weekday_open_close",
+            start=str(dates[3].date()),
+            end=str(dates[5].date()),
+            cost_bps=0,
+        ),
+    )
+    # Tuesday-down -> Wednesday, Wednesday-down -> Thursday, Thursday-down -> Friday.
+    assert result.ledger.date.tolist() == [
+        dates[3],
+        dates[3],
+        dates[4],
+        dates[4],
+        dates[5],
+        dates[5],
+    ]
+    assert result.ledger.reason.tolist() == ["entry", "session_close_exit"] * 3
+
+
 @pytest.mark.parametrize("rule", RULES)
 @pytest.mark.parametrize("leverage", [1.0, 1.5])
 def test_future_bars_cannot_change_prior_results(rule, leverage):

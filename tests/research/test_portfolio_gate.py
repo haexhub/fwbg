@@ -197,6 +197,32 @@ def test_swing_study_ending_before_the_cutoff_is_recorded_and_runs(
     assert trial.window["end"] == "2025-04-30"
 
 
+def test_swing_study_check_validates_without_recording_or_running(
+    tmp_path, gated, monkeypatch, capsys
+):
+    called = []
+    monkeypatch.setattr(
+        "fwbg.portfolio.swing_study.run_swing_study", lambda *a: called.append(a)
+    )
+    protocol = swing_protocol(tmp_path, "2025-04-29")
+    cli.main(
+        [
+            "swing-study",
+            "--protocol",
+            str(protocol),
+            "--output",
+            str(tmp_path / "out"),
+            "--research-id",
+            "S-0007",
+            "--note",
+            "preflight only",
+            "--check",
+        ]
+    )
+    assert "allowed; no trial recorded" in capsys.readouterr().out
+    assert not called and read_trials(gated / LEDGER_FILENAME) == []
+
+
 def write_select_inputs(tmp_path):
     """The run inputs in long format: two names, one signal each, prices past the cutoff."""
     dates = pd.bdate_range("2024-01-01", "2025-12-31")
