@@ -47,6 +47,18 @@ def test_missing_prior_session_exits_to_cash_without_fabricating_a_signal():
     assert boundary["utc_session_exit_short"] == 1.0
 
 
+def test_zero_prior_session_return_exits_both_sides_without_entry():
+    frame = hourly()
+    frame.loc["2024-01-01 16:00", "C"] = 100.0
+    result = Indicator().compute(frame)
+
+    boundary = result.loc["2024-01-02 04:00"]
+    assert boundary["utc_session_long"] == 0.0
+    assert boundary["utc_session_short"] == 0.0
+    assert boundary["utc_session_exit_long"] == 1.0
+    assert boundary["utc_session_exit_short"] == 1.0
+
+
 def test_prefix_is_stable_and_aware_indexes_are_normalized_to_utc():
     frame = hourly()
     full = Indicator().compute(frame)
