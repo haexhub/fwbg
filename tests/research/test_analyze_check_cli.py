@@ -64,3 +64,37 @@ def test_signal_event_check_uses_registered_config_for_duplicate_gate(
     assert exc.value.code == 0
     assert "Research gate: allowed (iteration)" in capsys.readouterr().out
     assert len(read_trials(gated / LEDGER_FILENAME)) == 1
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_unknown_timeframe_is_a_structured_gate_refusal(tmp_path, gated, check, capsys):
+    market = tmp_path / "EURUSD_FOO.csv"
+    market.write_text("T,O,H,L,C,V\n2025-04-02,100,102,99,101,1\n", encoding="utf-8")
+    signals = tmp_path / "events.csv"
+    signals.write_text(
+        "timestamp,direction\n2025-04-02T00:00:00Z,long\n", encoding="utf-8"
+    )
+    args = [
+        str(market),
+        "--signal-file",
+        str(signals),
+        "--event-horizon",
+        "1",
+        "--output-dir",
+        str(tmp_path / "out"),
+        "--research-id",
+        "S-0007",
+        "--note",
+        "reject unknown timeframe",
+    ]
+    if check:
+        args.append("--check")
+
+    with pytest.raises(SystemExit) as exc:
+        run_analyze(args)
+
+    assert exc.value.code == 2
+    error = capsys.readouterr().err
+    assert "invalid_config" in error
+    assert "FOO" in error
+    assert read_trials(gated / LEDGER_FILENAME) == []

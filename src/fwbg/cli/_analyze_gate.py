@@ -20,9 +20,11 @@ def check_analysis(args, config, files):
         reason=args.reason,
         check_only=True,
     )
-    metadata = prepare_analysis_config(config)
     run_gated(
         research,
-        lambda before_run: before_run(metadata, [_file_symbol(path) for path in files]),
+        lambda before_run: before_run(
+            prepare_analysis_config(config),
+            [_file_symbol(path) for path in files],
+        ),
     )
     raise SystemExit(0)

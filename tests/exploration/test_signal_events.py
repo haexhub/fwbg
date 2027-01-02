@@ -53,6 +53,20 @@ def test_first_eligible_bar_and_direction_adjusted_horizon():
     )
 
 
+def test_nanosecond_signal_after_coarse_bar_open_advances_to_next_bar():
+    bars = _bars(
+        pd.date_range("2024-01-02 10:00", periods=2, freq="h"),
+        [100, 103],
+        [102, 105],
+    )
+    bars.index = bars.index.as_unit("us")
+    events = _events([(pd.Timestamp("2024-01-02T10:00:00.000000001"), "long")])
+
+    result = analyze_signal_events(bars, events, horizon=1)
+
+    assert result["events"][0]["start_bar_timestamp_utc"] == "2024-01-02T11:00:00"
+
+
 def test_neutral_reference_keeps_raw_change_out_of_directional_measure():
     bars = _bars(
         pd.date_range("2024-01-02", periods=2, freq="h"), [100, 103], [102, 105]

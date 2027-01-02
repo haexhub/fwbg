@@ -159,10 +159,11 @@ def analyze_signal_events(
     cutoff = pd.Timestamp(end_date) if end_date else None
     rows = []
     bars_index = bars.index
+    comparison_index = bars_index.as_unit("ns")
     for signal_time, event in events.iterrows():
         if cutoff is not None and signal_time >= cutoff:
             continue
-        start = int(bars_index.searchsorted(signal_time, side="left"))
+        start = int(comparison_index.searchsorted(signal_time, side="left"))
         row = {
             "event_id": str(event["event_id"]),
             "signal_timestamp_utc": signal_time.isoformat(),

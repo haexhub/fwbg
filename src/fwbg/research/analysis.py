@@ -49,11 +49,23 @@ def analysis_config(
 
 def prepare_analysis_config(config: Mapping[str, Any]) -> dict[str, Any]:
     """Apply the same preset and timeframe normalization used by the register gate."""
-    prepared = resolve_presets(config)
-    timeframe = prepared.get("timeframe")
-    if not isinstance(timeframe, str):
-        raise ValueError(f"analysis configuration needs a timeframe, not {timeframe!r}")
-    prepared["timeframe"] = Timeframe.from_str(timeframe).canonical
+    try:
+        prepared = resolve_presets(config)
+        timeframe = prepared.get("timeframe")
+        if not isinstance(timeframe, str):
+            raise ValueError(
+                f"analysis configuration needs a timeframe, not {timeframe!r}"
+            )
+        prepared["timeframe"] = Timeframe.from_str(timeframe).canonical
+    except (OSError, ValueError) as exc:
+        raise GateDenied(
+            [
+                Denial(
+                    DenialCode.INVALID_CONFIG,
+                    f"configuration cannot be prepared: {exc}",
+                )
+            ]
+        ) from exc
     return prepared
 
 
