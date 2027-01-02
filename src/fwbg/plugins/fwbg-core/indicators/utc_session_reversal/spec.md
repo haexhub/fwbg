@@ -47,3 +47,7 @@ consistent with the indicator contract.
 The previous session must have every expected bar and finite open and close
 values. An incomplete session produces no directional entry at the next
 reversal boundary and emits both exit flags.
+
+Input bar timestamps must align exactly to their configured interval; seconds
+and subsecond offsets are rejected. This prevents an offset bar from being
+mistaken for a session-boundary close.
