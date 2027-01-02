@@ -20,7 +20,12 @@ from fwbg.portfolio.download import (
     convert_to_eur,
     prepare_example,
 )
-from fwbg.portfolio.engine import PortfolioSettings, run_portfolio, summarize
+from fwbg.portfolio.engine import (
+    PortfolioSettings,
+    run_portfolio,
+    summarize,
+    summarize_round_trips,
+)
 
 
 @pytest.fixture
@@ -62,7 +67,9 @@ def test_future_prices_cannot_change_prior_signals_positions_or_returns(market):
         original.equity.loc[:"2020-05-14"], other.equity.loc[:"2020-05-14"]
     )
     pd.testing.assert_frame_equal(
-        original.signals.loc[original.signals.execution_date < pd.Timestamp("2020-05-15")],
+        original.signals.loc[
+            original.signals.execution_date < pd.Timestamp("2020-05-15")
+        ],
         other.signals.loc[other.signals.execution_date < pd.Timestamp("2020-05-15")],
     )
     pd.testing.assert_frame_equal(
@@ -91,9 +98,13 @@ def test_trend_exit_carries_execution_day_loss_before_selling(market):
         & (result.signals.execution_date == pd.Timestamp("2020-04-01"))
     ]
     assert exit_signal.target_weight.iloc[0] == 0
-    assert result.equity.loc["2020-04-01", "trend"] < result.equity.loc["2020-03-31", "trend"]
+    assert (
+        result.equity.loc["2020-04-01", "trend"]
+        < result.equity.loc["2020-03-31", "trend"]
+    )
     weights = result.weights.loc[
-        (result.weights.portfolio == "trend") & (result.weights.date == pd.Timestamp("2020-04-01"))
+        (result.weights.portfolio == "trend")
+        & (result.weights.date == pd.Timestamp("2020-04-01"))
     ]
     assert weights.cash.iloc[0] == pytest.approx(1)
     assert weights.A.iloc[0] == 0
@@ -134,6 +145,22 @@ def test_drawdown_includes_losses_inside_a_month(market):
     metrics = summarize(result.equity)
     assert metrics["static"]["max_drawdown"] == pytest.approx(-0.5)
     assert metrics["static"]["total_return"] == pytest.approx(0)
+
+
+def test_summarize_round_trips_reports_frozen_halves():
+    """Closed trade summaries use entry dates and retain both sample halves."""
+    trips = pd.DataFrame(
+        {
+            "entry_date": pd.to_datetime(["2020-01-02", "2021-01-04", "2022-01-03"]),
+            "exit_date": pd.to_datetime(["2020-01-02", "2021-01-04", "2022-01-03"]),
+            "return": [0.01, -0.02, 0.03],
+        }
+    )
+    result = summarize_round_trips(trips, split_date="2021-01-01")
+    assert result["round_trips"] == 3
+    assert result["mean_return"] == pytest.approx(0.02 / 3)
+    assert result["early_mean_return"] == pytest.approx(0.01)
+    assert result["late_mean_return"] == pytest.approx(0.005)
 
 
 def test_cash_stays_constant_and_earns_no_return(market):
@@ -177,7 +204,9 @@ def test_fx_uses_division_and_never_backfills_from_future():
 def test_start_and_end_control_evaluation_without_losing_warmup(market):
     """Evaluation bounds retain earlier warm-up prices and reject short histories."""
     prices, settings = market
-    result = run_portfolio(prices, replace(settings, start="2020-04-01", end="2020-05-15"))
+    result = run_portfolio(
+        prices, replace(settings, start="2020-04-01", end="2020-05-15")
+    )
     assert result.equity.index[0] == pd.Timestamp("2020-03-31")
     assert result.signals.execution_date.min() == pd.Timestamp("2020-04-01")
     assert result.equity.index[-1] == pd.Timestamp("2020-05-15")
@@ -215,7 +244,9 @@ def _write_inputs(tmp_path, market):
     return path, config
 
 
-def test_report_roundtrip_provenance_cost_stress_and_chronological_split(tmp_path, market):
+def test_report_roundtrip_provenance_cost_stress_and_chronological_split(
+    tmp_path, market
+):
     """Reports retain fingerprints, stressed costs, split returns and all artifacts."""
     path, _ = _write_inputs(tmp_path, market)
     output = tmp_path / "result"
@@ -230,7 +261,10 @@ def test_report_roundtrip_provenance_cost_stress_and_chronological_split(tmp_pat
     assert len(report["provenance"]["prices"]["sha256"]) == 64
     assert report["cash_return"] == 0
     assert "cash_rates" not in report["provenance"]
-    assert json.loads((output / "results.json").read_text())["status"] == "historical_research_only"
+    assert (
+        json.loads((output / "results.json").read_text())["status"]
+        == "historical_research_only"
+    )
     for filename in [
         "equity.csv",
         "weights.csv",
@@ -262,7 +296,9 @@ def test_config_typo_and_unadjusted_prices_fail_closed(tmp_path, market):
         load_inputs(path)
 
 
-def test_old_cash_interest_config_is_rejected_instead_of_silently_applied(tmp_path, market):
+def test_old_cash_interest_config_is_rejected_instead_of_silently_applied(
+    tmp_path, market
+):
     """A legacy cash-interest field fails explicitly under the zero-yield contract."""
     path, config = _write_inputs(tmp_path, market)
     config["cash_rates"] = "rates.csv"
@@ -286,16 +322,19 @@ def test_existing_cli_dispatches_portfolio_help():
     assert "download-example" in completed.stdout
 
 
-def test_ecb_holidays_are_not_prices_but_unmarked_missing_data_fail(tmp_path, monkeypatch):
+def test_ecb_holidays_are_not_prices_but_unmarked_missing_data_fail(
+    tmp_path, monkeypatch
+):
     """Ignore missing ECB holiday observations and reject other missing fixings."""
     from fwbg.portfolio import download
 
-    payload = (
-        b"TIME_PERIOD,OBS_VALUE,OBS_STATUS\n2020-04-09,1.1,A\n2020-04-10,,H\n2020-04-14,1.2,A\n"
-    )
+    payload = b"TIME_PERIOD,OBS_VALUE,OBS_STATUS\n2020-04-09,1.1,A\n2020-04-10,,H\n2020-04-14,1.2,A\n"
     monkeypatch.setattr(download, "urlopen", lambda *a, **k: BytesIO(payload))
     series, _ = _ecb_series("test", "2020-01-01", "2021-01-01", tmp_path / "raw.csv")
-    assert list(series.index) == [pd.Timestamp("2020-04-09"), pd.Timestamp("2020-04-14")]
+    assert list(series.index) == [
+        pd.Timestamp("2020-04-09"),
+        pd.Timestamp("2020-04-14"),
+    ]
     payload = payload.replace(b",,H", b",,M")
     with pytest.raises(ValueError, match="non-finite"):
         _ecb_series("test", "2020-01-01", "2021-01-01", tmp_path / "raw.csv")
@@ -319,7 +358,9 @@ def test_failed_download_leaves_no_usable_partial_bundle(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".portfolio-download-*"))
 
 
-def test_full_example_preparation_retains_inception_and_data_provenance(tmp_path, monkeypatch):
+def test_full_example_preparation_retains_inception_and_data_provenance(
+    tmp_path, monkeypatch
+):
     """Prepared bundles preserve inception limits, FX conversion and raw provenance."""
     from fwbg.portfolio import download
 

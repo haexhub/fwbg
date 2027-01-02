@@ -48,6 +48,10 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
     check historical prefixes, and return the summary with PBO and Holm gates.
     """
     protocol = json.loads(protocol_path.read_text())
+    if protocol.get("study_type") == "event_open_close":
+        from .swing_event_study import run_event_open_close_study
+
+        return run_event_open_close_study(protocol_path, output, protocol)
     if (
         protocol["schema_version"] != 1
         or protocol["cash_return"] != 0
@@ -82,7 +86,9 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
         "started_at": datetime.now(timezone.utc).isoformat(),
         "protocol": file_fingerprint(protocol_path),
         "data_manifest": file_fingerprint(data_dir / "manifest.json"),
-        "implementation": {p.name: file_fingerprint(p) for p in Path(__file__).parent.glob("*.py")},
+        "implementation": {
+            p.name: file_fingerprint(p) for p in Path(__file__).parent.glob("*.py")
+        },
         "native_implementations": {
             key: file_fingerprint(path) for key, path in NATIVE_SOURCES.items()
         },
@@ -116,7 +122,10 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
         for market in protocol["markets"]:
             symbol = market["symbol"]
             bars = bars_by_market[symbol]
-            print(f"Running {scenario_id}: {symbol}, six rules x two leverage levels", flush=True)
+            print(
+                f"Running {scenario_id}: {symbol}, six rules x two leverage levels",
+                flush=True,
+            )
             for leverage in protocol["leverage"]:
                 settings = SwingSettings(
                     "buy_hold",
@@ -129,11 +138,15 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                     borrow_rate=scenario["borrow_rate"],
                 )
                 benchmark = run_swing(bars, settings)
-                benchmark_path = output / f"{symbol}_buy_hold_L{leverage:g}_{scenario_id}"
+                benchmark_path = (
+                    output / f"{symbol}_buy_hold_L{leverage:g}_{scenario_id}"
+                )
                 benchmark_path.mkdir()
                 benchmark.equity.to_csv(benchmark_path / "equity.csv")
                 benchmark.ledger.to_csv(benchmark_path / "ledger.csv", index=False)
-                benchmark.positions.to_csv(benchmark_path / "positions.csv", index=False)
+                benchmark.positions.to_csv(
+                    benchmark_path / "positions.csv", index=False
+                )
                 for rule in protocol["rules"]:
                     key = f"{symbol}_{rule}_L{leverage:g}"
                     settings = replace(settings, rule=rule)
@@ -161,10 +174,14 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                     )
                     monthly = monthly_returns(paired)
                     if len(monthly) != 84:
-                        raise ValueError(f"{key}: expected 84 complete months, got {len(monthly)}")
+                        raise ValueError(
+                            f"{key}: expected 84 complete months, got {len(monthly)}"
+                        )
                     monthly.to_csv(folder / "monthly_returns.csv")
                     return_sets[scenario_id][key] = monthly.strategy
-                    test_size = (len(monthly) - validation["initial_months"]) // validation["folds"]
+                    test_size = (
+                        len(monthly) - validation["initial_months"]
+                    ) // validation["folds"]
                     folds = create_walk_forward_folds(
                         monthly,
                         n_folds=validation["folds"],
@@ -196,7 +213,9 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                         end = fold.test_df.index[-1]
                         segment = pd.concat(
                             [
-                                result.equity.loc[result.equity.index < begin].iloc[-1:],
+                                result.equity.loc[result.equity.index < begin].iloc[
+                                    -1:
+                                ],
                                 result.equity.loc[begin:end],
                             ]
                         )
@@ -206,10 +225,14 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                         invariant = (
                             prefix.equity.equals(result.equity.loc[: segment.index[-1]])
                             and prefix.ledger.equals(
-                                result.ledger.loc[result.ledger.date <= segment.index[-1]]
+                                result.ledger.loc[
+                                    result.ledger.date <= segment.index[-1]
+                                ]
                             )
                             and prefix.signals.equals(
-                                result.signals.loc[result.signals.date <= segment.index[-1]]
+                                result.signals.loc[
+                                    result.signals.date <= segment.index[-1]
+                                ]
                             )
                         )
                         prefix_ok = prefix_ok and invariant
@@ -258,10 +281,14 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                             "later_cagr": later_metrics["cagr"],
                             "later_drawdown": later_metrics["max_drawdown"],
                             "benchmark_cagr": report["benchmark_metrics"]["cagr"],
-                            "benchmark_drawdown": report["benchmark_metrics"]["max_drawdown"],
+                            "benchmark_drawdown": report["benchmark_metrics"][
+                                "max_drawdown"
+                            ],
                             "positive_folds": int(positive),
                             "entries": int(result.ledger.reason.eq("entry").sum()),
-                            "invested_fraction": float(result.positions.quantity.gt(0).mean()),
+                            "invested_fraction": float(
+                                result.positions.quantity.gt(0).mean()
+                            ),
                             "funding_paid": report["funding_paid"],
                             "profit_p": raw_profit,
                             "active_p": raw_active,
@@ -269,14 +296,22 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
                     )
     pd.DataFrame(fold_rows).to_csv(output / "folds.csv", index=False)
     pbo = {}
-    matrices = {scenario: pd.DataFrame(values) for scenario, values in return_sets.items()}
+    matrices = {
+        scenario: pd.DataFrame(values) for scenario, values in return_sets.items()
+    }
     for scenario, frame in matrices.items():
         frame.to_csv(output / f"all_monthly_returns_{scenario}.csv")
         for market in protocol["markets"]:
             symbol = market["symbol"]
-            subset = frame[[key for key in frame if key.startswith(symbol + "_")]].iloc[-60:]
+            subset = frame[[key for key in frame if key.startswith(symbol + "_")]].iloc[
+                -60:
+            ]
             matrix = np.stack(
-                [subset.iloc[i * 10 : (i + 1) * 10].mean().to_numpy() for i in range(6)], axis=1
+                [
+                    subset.iloc[i * 10 : (i + 1) * 10].mean().to_numpy()
+                    for i in range(6)
+                ],
+                axis=1,
             )
             pd.DataFrame(matrix, index=subset.columns).to_csv(
                 output / f"pbo_{symbol}_{scenario}.csv"
@@ -285,7 +320,9 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
     keys = list(matrices["base"].columns)
     scenario_ids = [scenario["id"] for scenario in protocol["scenarios"]]
     raw = {
-        f"{key}:{kind}": max(results[key, scenario][f"{kind}_p"] for scenario in scenario_ids)
+        f"{key}:{kind}": max(
+            results[key, scenario][f"{kind}_p"] for scenario in scenario_ids
+        )
         for key in keys
         for kind in ("profit", "active")
     }
@@ -300,7 +337,9 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
             for r in trials
             for segment in ("metrics", "later_metrics")
         )
-        stable_selection = all(not pbo[market, scenario]["is_overfit"] for scenario in scenario_ids)
+        stable_selection = all(
+            not pbo[market, scenario]["is_overfit"] for scenario in scenario_ids
+        )
         base_checks = all(
             r["prefix_invariant"]
             and all(
@@ -335,10 +374,14 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
             ),
         }
     table = pd.DataFrame(comparisons).merge(
-        pd.DataFrame.from_dict(gates, orient="index"), left_on="candidate", right_index=True
+        pd.DataFrame.from_dict(gates, orient="index"),
+        left_on="candidate",
+        right_index=True,
     )
     table.to_csv(output / "comparison.csv", index=False)
-    train = matrices["base"].loc[lambda f: f.index < pd.Timestamp(protocol["split_date"])]
+    train = matrices["base"].loc[
+        lambda f: f.index < pd.Timestamp(protocol["split_date"])
+    ]
     winner = str(train.mean().idxmax())
     summary = {
         "status": "historical_research_only",
@@ -347,13 +390,16 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
         "cash_return": 0,
         "currency": "USD",
         "gates": gates,
-        "pbo": {f"{market}:{scenario}": value for (market, scenario), value in pbo.items()},
+        "pbo": {
+            f"{market}:{scenario}": value for (market, scenario), value in pbo.items()
+        },
         "holm": {"hypotheses": len(raw), "raw_p": raw, "adjusted_p": adjusted},
         "chronological_selection": {
             "candidate": winner,
             "training_scores": train.mean().to_dict(),
             "later_metrics": {
-                scenario: results[winner, scenario]["later_metrics"] for scenario in scenario_ids
+                scenario: results[winner, scenario]["later_metrics"]
+                for scenario in scenario_ids
             },
         },
         "power_limit": {
@@ -364,7 +410,9 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
         },
         "limitations": protocol["limitations"],
     }
-    (output / "results.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n")
+    (output / "results.json").write_text(
+        json.dumps(summary, indent=2, allow_nan=False) + "\n"
+    )
     base = table.loc[table.scenario.eq("base")].sort_values("cagr", ascending=False)
     lines = [
         "# Daily entry/exit study",
@@ -411,7 +459,10 @@ def run_swing_study(protocol_path: Path, output: Path) -> dict:
     figure, axis = plt.subplots(figsize=(10, 7))
     for leverage, group in base.groupby("leverage"):
         axis.scatter(
-            -100 * group.max_drawdown, 100 * group.cagr, label=f"{leverage:g}x", alpha=0.75
+            -100 * group.max_drawdown,
+            100 * group.cagr,
+            label=f"{leverage:g}x",
+            alpha=0.75,
         )
     axis.axhline(15, color="black", linestyle="--", linewidth=1)
     axis.axvline(40, color="black", linestyle="--", linewidth=1)

@@ -20,6 +20,7 @@ RULES = (
     "breakout_trail",
     "pullback_ema",
     "pullback_trail",
+    "close_below_previous_open_close",
     "buy_hold",
 )
 
@@ -34,6 +35,7 @@ class SwingSettings:
     cost_bps: float = 5
     cost_multiplier: float = 1
     borrow_rate: float = 0.08
+    entry_weekdays: tuple[int, ...] | None = None
 
     def validate(self) -> None:
         """Reject unsupported rules, leverage, capital, costs, funding and dates."""
@@ -60,6 +62,19 @@ class SwingSettings:
             raise ValueError("invalid capital/cost/funding assumptions")
         if pd.Timestamp(self.start) > pd.Timestamp(self.end):
             raise ValueError("start must precede end")
+        if self.entry_weekdays is not None and (
+            not self.entry_weekdays
+            or len(set(self.entry_weekdays)) != len(self.entry_weekdays)
+            or any(day not in range(7) for day in self.entry_weekdays)
+        ):
+            raise ValueError("entry weekdays must be unique values from 0 through 6")
+        if (
+            self.entry_weekdays is not None
+            and self.rule != "close_below_previous_open_close"
+        ):
+            raise ValueError(
+                "entry weekdays are supported only by the open-close event rule"
+            )
 
 
 @dataclass
@@ -69,6 +84,7 @@ class SwingResult:
     signals: pd.DataFrame
     positions: pd.DataFrame
     bankrupt: bool = False
+    round_trips: pd.DataFrame | None = None
 
 
 def validate_bars(bars: pd.DataFrame) -> None:
@@ -159,8 +175,10 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
         bars = bars.loc[bars.index <= pd.Timestamp(end)]
     validate_bars(bars)
     features = indicators(bars)
+    event_rule = settings.rule == "close_below_previous_open_close"
+    warmup = 1 if event_rule else 201
     eligible = np.flatnonzero(
-        (bars.index >= pd.Timestamp(settings.start)) & (np.arange(len(bars)) >= 201)
+        (bars.index >= pd.Timestamp(settings.start)) & (np.arange(len(bars)) >= warmup)
     )
     if not len(eligible) or bars.index[eligible[0]] > pd.Timestamp(
         settings.start
@@ -177,6 +195,10 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
     trailing = settings.rule.endswith("trail")
     if settings.rule == "buy_hold":
         enter = np.ones(len(bars), dtype=bool)
+    elif event_rule:
+        enter = bars.bid_close.to_numpy() < bars.bid_close.shift(1).to_numpy()
+        if settings.entry_weekdays is not None:
+            enter &= np.isin(dates.dayofweek.to_numpy(), settings.entry_weekdays)
     else:
         family = settings.rule.split("_")[0]
         enter = features[f"{family}_entry"].to_numpy()
@@ -188,6 +210,8 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
     stop, high_water, sessions = float("nan"), 0.0, 0
     equity = [settings.capital]
     ledger, signal_rows, positions = [], [], []
+    round_trips = []
+    trade_entry_date, trade_entry_nav = None, None
     pending_exit = None
     bankrupt = False
     for i in range(first, len(bars)):
@@ -223,6 +247,7 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
             reason, target = "leverage_rebalance", settings.leverage
         pending_exit = None
         if target is not None:
+            nav_before_rebalance = cash + quantity * bid_open[i]
             cash, quantity, delta, fill, commission = rebalance(
                 cash, quantity, bid_open[i], ask, target, fee
             )
@@ -238,6 +263,8 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
                     }
                 )
             if reason == "entry":
+                trade_entry_date = day
+                trade_entry_nav = nav_before_rebalance
                 sessions = 0
                 high_water = bid_open[i]
                 stop = fill - 3 * atr[i - 1] if trailing else float("nan")
@@ -260,6 +287,29 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
             )
             cash += quantity * fill - commission
             quantity, sessions, stop = 0.0, 0, float("nan")
+        if quantity > 0 and event_rule:
+            cash, quantity, delta, fill, commission = rebalance(
+                cash, quantity, bid_close[i], bars.ask_close.iloc[i], 0.0, fee
+            )
+            if abs(delta) > 1e-10:
+                ledger.append(
+                    {
+                        "date": day,
+                        "reason": "session_close_exit",
+                        "quantity_change": delta,
+                        "fill": fill,
+                        "commission": commission,
+                        "spread_cost": 0.0,
+                    }
+                )
+                round_trips.append(
+                    {
+                        "entry_date": trade_entry_date,
+                        "exit_date": day,
+                        "return": cash / trade_entry_nav - 1.0,
+                    }
+                )
+                trade_entry_date, trade_entry_nav = None, None
         if quantity > 0:
             sessions += 1
             if settings.rule.startswith("rsi") and sessions >= 10:
@@ -320,4 +370,5 @@ def run_swing(bars: pd.DataFrame, settings: SwingSettings) -> SwingResult:
         pd.DataFrame(signal_rows),
         pd.DataFrame(positions),
         bankrupt,
+        pd.DataFrame(round_trips, columns=["entry_date", "exit_date", "return"]),
     )
