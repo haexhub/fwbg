@@ -17,7 +17,7 @@ fwbg analyze MARKET_OHLC.csv --signal-file EVENTS.csv --event-horizon N
 
 ## Event input
 
-CSV header must include unique `timestamp,direction` column names; `event_id` is optional. Each timestamp must include a full calendar date and time. Directions are `long`, `short`, or `neutral`. Rows must have strictly increasing timestamps. Events at or after the register cutoff are outside the analysis: the loader stops at the first event timestamp at the cutoff and does not inspect later rows.
+CSV header must include unique `timestamp,direction` column names; `event_id` is optional. Each timestamp must include a full calendar date and time, valid UTC-offset minutes, and no more than nine fractional-second digits. Directions are `long`, `short`, or `neutral`. Rows must have strictly increasing timestamps. Events at or after the register cutoff are outside the analysis: the loader stops at the first event timestamp at the cutoff and does not inspect later rows.
 When the registered analysis window has a start date, events before that inclusive start boundary are omitted; they are not mapped to the first in-window bar.
 
 ## Measurement

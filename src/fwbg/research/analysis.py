@@ -12,12 +12,15 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from fwbg_sdk.enums import Timeframe
+
 from fwbg.api.workspace import get_research_dir
 from fwbg.research.card import CARD_ID_RE, CardError, load_card
 from fwbg.research.gate import Denial, DenialCode
 from fwbg.research.ledger import Trial
 from fwbg.research.runs import GateDenied
 from fwbg.research.study import register_trial
+from fwbg.core.presets import resolve_presets
 
 
 def analysis_config(
@@ -42,6 +45,16 @@ def analysis_config(
         "end_date": end_date,
     }
     return {key: value for key, value in config.items() if value is not None}
+
+
+def prepare_analysis_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Apply the same preset and timeframe normalization used by the register gate."""
+    prepared = resolve_presets(config)
+    timeframe = prepared.get("timeframe")
+    if not isinstance(timeframe, str):
+        raise ValueError(f"analysis configuration needs a timeframe, not {timeframe!r}")
+    prepared["timeframe"] = Timeframe.from_str(timeframe).canonical
+    return prepared
 
 
 def preview_config(
@@ -97,7 +110,7 @@ def record_analysis(
     if not research_id:
         message = "a research id is required: the register must know which data shaped a strategy"
         raise GateDenied([Denial(DenialCode.MISSING_RESEARCH_ID, message)])
-    config = dict(config)
+    config = prepare_analysis_config(config)
     if "end_date" not in config:
         config["end_date"] = holdout_cutoff(research_id)
     window = {"start_date": config.get("start_date"), "end_date": config["end_date"]}

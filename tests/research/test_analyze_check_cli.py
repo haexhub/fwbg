@@ -15,7 +15,7 @@ def gated(gate_register, monkeypatch):
     return gate_register
 
 
-def test_signal_event_check_uses_canonical_timeframe_for_duplicate_gate(
+def test_signal_event_check_uses_registered_config_for_duplicate_gate(
     tmp_path, gated, capsys
 ):
     market = tmp_path / "EURUSD_HOUR.csv"
@@ -33,6 +33,10 @@ def test_signal_event_check_uses_canonical_timeframe_for_duplicate_gate(
     signals.write_text(
         "timestamp,direction\n2025-04-02T00:00:00Z,long\n", encoding="utf-8"
     )
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    data_link = tmp_path / "data-link"
+    data_link.symlink_to(data_dir, target_is_directory=True)
     common = [
         str(market),
         "--signal-file",
@@ -41,6 +45,8 @@ def test_signal_event_check_uses_canonical_timeframe_for_duplicate_gate(
         "1",
         "--output-dir",
         str(tmp_path / "out"),
+        "--data-path",
+        str(data_link),
         "--research-id",
         "S-0007",
         "--note",

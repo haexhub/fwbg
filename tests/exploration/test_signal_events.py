@@ -174,6 +174,16 @@ def test_cutoff_and_incomplete_windows_are_counted():
         ),
         ("timestamp,direction\n10:30,long\n", "UTC", "full date and time"),
         (
+            "timestamp,direction\n2024-01-01T10:00:00+01:60,long\n",
+            None,
+            "full date and time",
+        ),
+        (
+            "timestamp,direction\n2024-01-01T10:00:00.0000000001Z,long\n",
+            None,
+            "full date and time",
+        ),
+        (
             "timestamp,direction\n2024-01-01T00:00:00Z,long\n2024-01-01T00:00:00Z,short\n",
             None,
             "unique",
