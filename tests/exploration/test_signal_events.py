@@ -58,6 +58,34 @@ def test_neutral_reference_keeps_raw_change_out_of_directional_measure():
     assert result["events"][0]["raw_price_change"] == 5
     assert result["events"][0]["direction_adjusted_change"] is None
     assert result["summaries"]["neutral"]["mean"] == 5
+    assert "group_summaries" not in result
+
+
+def test_group_summaries_compare_event_and_reference_populations():
+    bars = _bars(
+        pd.date_range("2024-01-02", periods=4, freq="h"),
+        [100, 103, 105, 107],
+        [102, 105, 109, 110],
+    )
+    events = pd.DataFrame(
+        {
+            "event_id": ["monday", "control"],
+            "direction": ["long", "long"],
+            "group": ["monday_down", "other_down"],
+        },
+        index=pd.DatetimeIndex(
+            [pd.Timestamp("2024-01-02 00:00"), pd.Timestamp("2024-01-02 02:00")]
+        ),
+    )
+    result = analyze_signal_events(bars, events, horizon=1)
+
+    assert result["group_summaries"]["monday_down"]["long"] == {
+        "count": 1,
+        "mean": 2.0,
+        "median": 2.0,
+        "std": None,
+    }
+    assert result["group_summaries"]["other_down"]["long"]["mean"] == 4.0
 
 
 def test_sign_permutation_preserves_direction_counts_and_is_reproducible():
@@ -149,6 +177,23 @@ def test_signal_input_validation(tmp_path, content, timezone, error):
     path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError, match=error):
         load_signal_events(str(path), timezone=timezone)
+
+
+def test_signal_group_is_loaded_and_must_not_be_empty(tmp_path):
+    path = tmp_path / "events.csv"
+    path.write_text(
+        "timestamp,direction,group\n2024-01-02T00:00:00Z,long,event\n",
+        encoding="utf-8",
+    )
+    events = load_signal_events(str(path))
+    assert events["group"].tolist() == ["event"]
+
+    path.write_text(
+        "timestamp,direction,group\n2024-01-02T00:00:00Z,long, \n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="empty signal group"):
+        load_signal_events(str(path))
 
 
 def test_naive_signal_timestamps_use_explicit_timezone(tmp_path):

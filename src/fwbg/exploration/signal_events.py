@@ -42,7 +42,7 @@ def load_signal_events(
     start_date: str | None = None,
     end_date: str | None = None,
 ) -> pd.DataFrame:
-    """Load pre-cutoff `timestamp,direction[,event_id]` signal rows only.
+    """Load pre-cutoff `timestamp,direction[,event_id][,group]` rows only.
 
     Input timestamps must be ordered. Once the first timestamp at or beyond the
     exclusive cutoff is reached, the reader stops without inspecting later rows.
@@ -54,6 +54,7 @@ def load_signal_events(
     timestamps: list[pd.Timestamp] = []
     event_ids: list[str] = []
     directions: list[str] = []
+    groups: list[str | None] = []
     cutoff = pd.Timestamp(end_date) if end_date else None
     start = pd.Timestamp(start_date) if start_date else None
     previous_timestamp: pd.Timestamp | None = None
@@ -90,11 +91,17 @@ def load_signal_events(
                 timestamps.append(timestamp)
                 event_ids.append(event_id)
                 directions.append(direction)
+                group = row.get("group")
+                group = group.strip() if group is not None else ""
+                if "group" in (reader.fieldnames or []) and not group:
+                    raise ValueError(f"empty signal group on row {row_number}")
+                groups.append(group or None)
     except (csv.Error, UnicodeError) as exc:
         raise ValueError(f"cannot parse signal file {path}: {exc}") from exc
     index = pd.DatetimeIndex(timestamps)
     return pd.DataFrame(
-        {"event_id": event_ids, "direction": directions}, index=index
+        {"event_id": event_ids, "direction": directions, "group": groups},
+        index=index,
     ).rename_axis("signal_timestamp_utc")
 
 
@@ -145,6 +152,11 @@ def analyze_signal_events(
             "event_id": str(event["event_id"]),
             "signal_timestamp_utc": signal_time.isoformat(),
             "direction": str(event["direction"]),
+            "group": (
+                str(event["group"])
+                if "group" in events.columns and pd.notna(event["group"])
+                else None
+            ),
             "start_bar_timestamp_utc": None,
             "start_open": None,
             "end_bar_timestamp_utc": None,
@@ -218,6 +230,35 @@ def analyze_signal_events(
         "summaries": summaries,
         "events": rows,
     }
+    group_names = sorted({row["group"] for row in rows if row["group"] is not None})
+    if group_names:
+        group_summaries = {}
+        for group in group_names:
+            group_rows = [row for row in rows if row["group"] == group]
+            group_summary = {}
+            for direction in ("long", "short", "neutral"):
+                value_key = (
+                    "raw_price_change"
+                    if direction == "neutral"
+                    else "direction_adjusted_change"
+                )
+                selected = [
+                    float(row[value_key])
+                    for row in group_rows
+                    if row["direction"] == direction
+                    and row["status"] == "included"
+                    and row[value_key] is not None
+                ]
+                group_summary[direction] = {
+                    "count": len(selected),
+                    "mean": float(np.mean(selected)) if selected else None,
+                    "median": float(np.median(selected)) if selected else None,
+                    "std": float(np.std(selected, ddof=1))
+                    if len(selected) > 1
+                    else None,
+                }
+            group_summaries[group] = group_summary
+        result["group_summaries"] = group_summaries
     if sign_permutations:
         result["sign_permutation"] = _sign_permutation_test(
             rows, sign_permutations, permutation_seed

@@ -14,7 +14,7 @@ def add_signal_event_arguments(parser) -> None:
     group = parser.add_argument_group("descriptive signal event study")
     group.add_argument(
         "--signal-file",
-        help="CSV of timestamped long/short/neutral signals for descriptive event analysis",
+        help="CSV of timestamped long/short/neutral signals, optionally grouped, for descriptive event analysis",
     )
     group.add_argument(
         "--event-horizon",
