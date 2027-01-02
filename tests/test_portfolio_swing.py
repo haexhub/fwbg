@@ -260,6 +260,14 @@ def test_registered_event_study_writes_shared_engine_outputs(tmp_path):
             "family_size": 9,
             "max_p_value": 0.0056,
         },
+        "screen": {
+            "minimum_round_trips": 8,
+            "minimum_mean_return": 0.0001,
+            "minimum_half_mean_return": 0.0002,
+            "minimum_sharpe": 0.2,
+            "maximum_drawdown": 0.5,
+            "minimum_fold_fraction": 0.4,
+        },
         "limitations": ["synthetic unit-test input"],
     }
     protocol_path = tmp_path / "protocol.json"
