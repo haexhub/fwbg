@@ -509,12 +509,11 @@ def simulate_trades(
                     if not np.isnan(rv_val):
                         t["rv_at_entry"] = rv_val
                 trades.append(t)
-                # A rule exit fills at the bar's close, so with close entries the
-                # same bar may open the next trade (e.g. a flip to the other side).
-                same_bar = (
-                    entry_delay == 0 and trade.get("exit_reason") == "exit_signal"
-                )
-                next_allowed_entry = trade["exit_idx"] + (0 if same_bar else 1)
+                # The exit signal is known at this bar's close. A close-entry
+                # can flip on that bar; a next-open entry can use the same
+                # signal on the following bar's open.
+                rule_exit = trade.get("exit_reason") == "exit_signal"
+                next_allowed_entry = trade["exit_idx"] + (0 if rule_exit else 1)
 
                 # Record trade against its signal event
                 if max_per_signal > 0:

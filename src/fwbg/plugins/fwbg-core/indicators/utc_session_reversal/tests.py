@@ -130,6 +130,14 @@ def test_prefix_is_stable_and_aware_indexes_are_normalized_to_utc():
         ({"reversal_start_hour": 24}, "between 0 and 23"),
         ({"reversal_start_hour": 5, "reversal_end_hour": 5}, "must differ"),
         ({"bar_minutes": 7}, "divide 1440"),
+        (
+            {
+                "reversal_start_hour": 5,
+                "reversal_end_hour": 17,
+                "bar_minutes": 45,
+            },
+            "boundaries must align",
+        ),
     ],
 )
 def test_invalid_session_definitions_are_rejected(kwargs, message):
