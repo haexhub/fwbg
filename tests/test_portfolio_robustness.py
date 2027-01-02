@@ -10,7 +10,12 @@ from fwbg.optimization.overfitting import compute_overfitting_metrics
 from fwbg.optimization.robust_validation import create_walk_forward_folds
 from fwbg.portfolio import robustness
 from fwbg.portfolio.engine import PortfolioSettings, run_portfolio
-from fwbg.portfolio.robustness import _check_series, assess_robustness, monthly_returns
+from fwbg.portfolio.robustness import (
+    _check_series,
+    assess_event_mean_contrast,
+    assess_robustness,
+    monthly_returns,
+)
 from fwbg.simulation.trade import monte_carlo_permutation_test
 
 
@@ -31,9 +36,50 @@ def long_history():
     return prices, settings, result
 
 
+def test_event_mean_contrast_tests_monthly_per_exposure_differences():
+    """The native test compares monthly group means despite unequal trade counts."""
+    months = pd.date_range("2018-01-31", periods=72, freq="ME")
+    event = pd.DataFrame({"entry_date": months, "return": np.full(len(months), 0.02)})
+    control = pd.DataFrame(
+        {
+            "entry_date": np.repeat(months, 2),
+            "return": np.full(len(months) * 2, 0.01),
+        }
+    )
+    result = assess_event_mean_contrast(event, control, permutations=1000, seed=3)
+    assert result["status"] == "evaluated"
+    assert result["event_round_trips"] == 72
+    assert result["control_round_trips"] == 144
+    assert result["mean_difference"] == pytest.approx(0.01)
+    assert result["one_sided_p_value"] < 0.05
+
+
+def test_event_mean_contrast_keeps_pooled_weight_with_unequal_month_counts():
+    """Block contributions sum to the same pooled per-trade contrast."""
+    months = pd.date_range("2020-01-31", periods=24, freq="ME")
+    event = pd.DataFrame(
+        [
+            (month, value)
+            for i, month in enumerate(months)
+            for value in (
+                [0.01, 0.01, 0.01] if i == 0 else [-0.02] if i == 1 else [0.01]
+            )
+        ],
+        columns=["entry_date", "return"],
+    )
+    control = pd.DataFrame({"entry_date": months, "return": 0.0})
+    result = assess_event_mean_contrast(event, control, permutations=100, seed=5)
+    assert result["mean_difference"] == pytest.approx(event["return"].mean())
+    assert result["tests"]["monthly"]["observed_pnl"] == pytest.approx(
+        result["mean_difference"]
+    )
+
+
 def test_monthly_returns_preserve_initial_cost_and_exclude_partial_month():
     """Monthly compounding retains initial costs and drops partial endpoint months."""
-    dates = pd.to_datetime(["2020-12-31", "2021-01-04", "2021-01-29", "2021-02-01", "2021-02-15"])
+    dates = pd.to_datetime(
+        ["2020-12-31", "2021-01-04", "2021-01-29", "2021-02-01", "2021-02-15"]
+    )
     equity = pd.DataFrame({"trend": [100, 99, 110, 112, 115]}, index=dates)
     monthly = monthly_returns(equity)
     assert len(monthly) == 1
@@ -51,7 +97,9 @@ def test_shared_native_filters_are_used_on_months_not_order_counts(long_history)
             robustness, "compute_overfitting_metrics", wraps=compute_overfitting_metrics
         ) as dsr,
         patch.object(
-            robustness, "monte_carlo_permutation_test", wraps=monte_carlo_permutation_test
+            robustness,
+            "monte_carlo_permutation_test",
+            wraps=monte_carlo_permutation_test,
         ) as mc,
         patch.object(
             robustness, "create_walk_forward_folds", wraps=create_walk_forward_folds
@@ -60,7 +108,9 @@ def test_shared_native_filters_are_used_on_months_not_order_counts(long_history)
         report, monthly, folds = assess_robustness(
             result, prices, settings, permutations=99, equity_simulations=10
         )
-    assert dsr.call_count == 8  # three portfolios + active return, full + chronological tests
+    assert (
+        dsr.call_count == 8
+    )  # three portfolios + active return, full + chronological tests
     assert mc.call_count == 24  # monthly, quarterly, half-year blocks for each series
     assert planner.call_count == 1
     first_args = dsr.call_args_list[0].kwargs
@@ -68,7 +118,9 @@ def test_shared_native_filters_are_used_on_months_not_order_counts(long_history)
     assert first_args["n_trades"] != len(result.trades)
     assert first_args["n_strategies"] == 1
     assert first_args["grid_results_by_fold"] == {}
-    direct = monte_carlo_permutation_test(monthly.trend.tolist(), n_permutations=99, random_seed=42)
+    direct = monte_carlo_permutation_test(
+        monthly.trend.tolist(), n_permutations=99, random_seed=42
+    )
     assert report["full_sample"]["trend"]["monte_carlo"] == direct
     assert report["walk_forward"]["all_prefixes_invariant"]
     assert folds.fold.nunique() == 8
@@ -115,7 +167,9 @@ def test_block_test_preserves_compounding_and_pairs_same_benchmark_periods():
             (1 + strategy.iloc[start : start + 3]).prod()
             - (1 + benchmark.iloc[start : start + 3]).prod()
         )
-    direct = monte_carlo_permutation_test(expected_blocks, n_permutations=99, random_seed=42)
+    direct = monte_carlo_permutation_test(
+        expected_blocks, n_permutations=99, random_seed=42
+    )
     block = check["block_sign_permutations"]["3"]
     assert block["observed_pnl"] == pytest.approx(direct["observed_pnl"])
     assert block["discarded_tail_months"] == 1

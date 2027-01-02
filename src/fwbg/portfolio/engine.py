@@ -313,3 +313,28 @@ def summarize(equity: pd.DataFrame) -> dict[str, dict]:
             ),
         }
     return output
+
+
+def summarize_round_trips(
+    round_trips: pd.DataFrame, *, split_date: str | pd.Timestamp
+) -> dict[str, float | int | None]:
+    """Summarize closed round-trip returns from a shared execution engine."""
+    required = {"entry_date", "exit_date", "return"}
+    if not required.issubset(round_trips.columns):
+        raise ValueError(f"round trips require columns {sorted(required)}")
+    returns = pd.to_numeric(round_trips["return"], errors="coerce")
+    if not np.isfinite(returns.to_numpy(dtype=float)).all():
+        raise ValueError("round-trip returns must be finite")
+    entries = pd.to_datetime(round_trips["entry_date"], errors="coerce")
+    if entries.isna().any():
+        raise ValueError("round-trip entry dates must be valid")
+    split = pd.Timestamp(split_date)
+    early = returns.loc[entries < split]
+    late = returns.loc[entries >= split]
+    return {
+        "round_trips": int(len(returns)),
+        "mean_return": float(returns.mean()) if len(returns) else None,
+        "median_return": float(returns.median()) if len(returns) else None,
+        "early_mean_return": float(early.mean()) if len(early) else None,
+        "late_mean_return": float(late.mean()) if len(late) else None,
+    }

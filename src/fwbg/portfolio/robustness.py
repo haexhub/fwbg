@@ -33,8 +33,14 @@ NATIVE_SOURCES = {
 
 def monthly_returns(equity: pd.DataFrame) -> pd.DataFrame:
     """Compound daily returns; exclude unverified/partial terminal months."""
-    if len(equity) < 3 or not np.isfinite(equity.to_numpy()).all() or (equity <= 0).any().any():
-        raise ValueError("robustness requires positive finite equity and at least three dates")
+    if (
+        len(equity) < 3
+        or not np.isfinite(equity.to_numpy()).all()
+        or (equity <= 0).any().any()
+    ):
+        raise ValueError(
+            "robustness requires positive finite equity and at least three dates"
+        )
     growth = equity.div(equity.shift()).iloc[1:]
     monthly = growth.resample("ME").prod() - 1
     # The first month's baseline must precede the month. Otherwise its return
@@ -51,7 +57,9 @@ def monthly_returns(equity: pd.DataFrame) -> pd.DataFrame:
 def _blocked_returns(values: np.ndarray, horizon: int) -> np.ndarray:
     """Compound consecutive fixed-length return blocks, discarding the tail."""
     count = len(values) // horizon
-    return np.asarray((1 + values[: count * horizon].reshape(count, horizon)).prod(axis=1) - 1)
+    return np.asarray(
+        (1 + values[: count * horizon].reshape(count, horizon)).prod(axis=1) - 1
+    )
 
 
 def _check_series(
@@ -108,12 +116,16 @@ def _check_series(
             "observations": len(values),
             "discarded_tail_months": len(original) % horizon,
         }
-    autocorrelation = float(pd.Series(observed).autocorr()) if std > 1e-12 else float("nan")
+    autocorrelation = (
+        float(pd.Series(observed).autocorr()) if std > 1e-12 else float("nan")
+    )
     return {
         "status": "evaluated",
         "observations": len(observed),
         "monthly_mean_return": float(observed.mean()),
-        "monthly_lag1_autocorrelation": autocorrelation if np.isfinite(autocorrelation) else None,
+        "monthly_lag1_autocorrelation": autocorrelation
+        if np.isfinite(autocorrelation)
+        else None,
         "monte_carlo": mc,
         "dsr_single_strategy": sharpe,
         "block_sign_permutations": blocks,
@@ -122,6 +134,80 @@ def _check_series(
             and sharpe["is_significant"]
             and all(b["is_significant"] for b in blocks.values())
         ),
+    }
+
+
+def assess_event_mean_contrast(
+    event_trips: pd.DataFrame,
+    control_trips: pd.DataFrame,
+    *,
+    permutations: int,
+    seed: int,
+) -> dict:
+    """Test the pooled per-exposure mean difference with calendar-block signs.
+
+    Each month contributes its event return sum divided by the full event count
+    minus its control return sum divided by the full control count. These
+    contributions add to the same pooled mean difference reported as the point
+    estimate. Native one-sided sign permutations operate on monthly and
+    contiguous 3/6-month contribution blocks.
+    """
+    for label, frame in (("event", event_trips), ("control", control_trips)):
+        if not {"entry_date", "return"}.issubset(frame.columns):
+            raise ValueError(f"{label} round trips need entry_date and return")
+        if not np.isfinite(frame["return"].to_numpy(dtype=float)).all():
+            raise ValueError(f"{label} round trips must be finite")
+    samples = []
+    for frame in (event_trips, control_trips):
+        dates = pd.to_datetime(frame.entry_date, errors="coerce")
+        if dates.isna().any():
+            raise ValueError("round-trip entry dates must be valid")
+        sample = pd.Series(
+            frame["return"].to_numpy(dtype=float), index=dates.dt.to_period("M")
+        )
+        samples.append(sample.groupby(level=0).sum())
+    event_n, control_n = len(event_trips), len(control_trips)
+    if not event_n or not control_n:
+        return {
+            "status": "insufficient_data",
+            "event_round_trips": int(event_n),
+            "control_round_trips": int(control_n),
+            "one_sided_p_value": 1.0,
+        }
+    months = pd.period_range(
+        min(samples[0].index.min(), samples[1].index.min()),
+        max(samples[0].index.max(), samples[1].index.max()),
+        freq="M",
+    )
+    event_months = samples[0].reindex(months, fill_value=0.0) / event_n
+    control_months = samples[1].reindex(months, fill_value=0.0) / control_n
+    contributions = event_months - control_months
+    tests = {
+        "monthly": monte_carlo_permutation_test(
+            contributions.tolist(), n_permutations=permutations, random_seed=seed
+        )
+    }
+    for horizon in (3, 6):
+        block_ids = [period.ordinal // horizon for period in contributions.index]
+        block_values = contributions.groupby(block_ids).sum().to_numpy()
+        tests[f"{horizon}_month_blocks"] = monte_carlo_permutation_test(
+            block_values.tolist(), n_permutations=permutations, random_seed=seed
+        )
+        tests[f"{horizon}_month_blocks"]["p_value"] = max(
+            tests[f"{horizon}_month_blocks"]["p_value"], 2.0 ** (-len(block_values))
+        )
+    mean_event = float(event_trips["return"].mean())
+    mean_control = float(control_trips["return"].mean())
+    return {
+        "status": "evaluated",
+        "event_round_trips": int(event_n),
+        "control_round_trips": int(control_n),
+        "mean_event_return": mean_event,
+        "mean_control_return": mean_control,
+        "mean_difference": mean_event - mean_control,
+        "one_sided_p_value": max(test["p_value"] for test in tests.values()),
+        "tests": tests,
+        "observation_unit": "pooled closed round-trip means with calendar-block sign permutation",
     }
 
 
@@ -160,7 +246,10 @@ def assess_robustness(
         "observation_unit": "non-overlapping calendar-month returns",
         "seed": seed,
         "permutations": permutations,
-        "thresholds": {"sign_permutation_p_below": 0.05, "single_strategy_PSR_above": 0.95},
+        "thresholds": {
+            "sign_permutation_p_below": 0.05,
+            "single_strategy_PSR_above": 0.95,
+        },
         "full_sample": _checks(monthly, permutations, seed),
         "pbo": {
             "status": "not_applicable",
@@ -220,7 +309,9 @@ def assess_robustness(
             prefix = run_portfolio(
                 prices, replace(settings, end=segment.index[-1].date().isoformat())
             )
-            prefix_matches = prefix.equity.equals(result.equity.loc[: segment.index[-1]])
+            prefix_matches = prefix.equity.equals(
+                result.equity.loc[: segment.index[-1]]
+            )
             expected_signals = result.signals.loc[
                 result.signals.execution_date <= segment.index[-1]
             ]
@@ -248,7 +339,11 @@ def assess_robustness(
             "method": "Shared FWBG fold planner; fixed-rule evaluation without fitting or parameter selection",
             "all_prefixes_invariant": all(row["prefix_invariant"] for row in fold_rows),
             "profitable_folds": {
-                name: sum(row["total_return"] > 0 for row in fold_rows if row["portfolio"] == name)
+                name: sum(
+                    row["total_return"] > 0
+                    for row in fold_rows
+                    if row["portfolio"] == name
+                )
                 for name in PORTFOLIOS
             },
         }
