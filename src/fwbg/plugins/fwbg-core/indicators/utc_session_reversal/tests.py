@@ -6,7 +6,6 @@ import numpy as np
 
 from fwbg.plugins import import_plugin_module
 
-
 mod = import_plugin_module("fwbg-core", "indicators", "utc_session_reversal")
 Indicator = mod.UTCSessionReversalIndicator
 
@@ -67,9 +66,7 @@ def test_prefix_is_stable_and_aware_indexes_are_normalized_to_utc():
 
     aware = Indicator().compute(frame.tz_localize("UTC"))
     columns = list(mod.OUTPUT_COLUMNS)
-    np.testing.assert_allclose(
-        aware[columns].to_numpy(), full[columns].to_numpy(), equal_nan=True
-    )
+    np.testing.assert_allclose(aware[columns].to_numpy(), full[columns].to_numpy(), equal_nan=True)
 
 
 @pytest.mark.parametrize(
@@ -83,4 +80,3 @@ def test_prefix_is_stable_and_aware_indexes_are_normalized_to_utc():
 def test_invalid_session_definitions_are_rejected(kwargs, message):
     with pytest.raises(ValueError, match=message):
         Indicator().compute(hourly(), **kwargs)
-
