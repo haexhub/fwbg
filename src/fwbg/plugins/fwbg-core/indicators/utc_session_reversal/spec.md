@@ -37,9 +37,9 @@ consistent with the indicator contract.
 
 ## Parameters
 
-- `reversal_start_hour` (int, default `5`): UTC start of the session whose
+- `reversal_start_hour` (int, default `0`): UTC start of the session whose
   previous return determines the next position.
-- `reversal_end_hour` (int, default `17`): UTC end of that session and start
+- `reversal_end_hour` (int, default `12`): UTC end of that session and start
   of the complementary always-long session.
 - `bar_minutes` (int, default `60`): bar interval; it must divide one day and
   the reversal session must contain a whole number of bars.

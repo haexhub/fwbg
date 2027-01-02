@@ -1,9 +1,9 @@
-"""UTC session rule inputs for a fixed long/reversal strategy.
+"""Signal flags for configurable, complementary UTC sessions.
 
-For ETH's 05:00–17:00 UTC session, the next daytime position reverses the
-previous complete daytime return. The complementary 17:00–05:00 session is
-always long. Decisions are emitted on the bar that closes at a boundary so
-``signal_exit`` with ``entry_delay=0`` can close or flip there.
+At the configured reversal-session boundary, the previous complete session's
+return determines the next direction. The complementary session emits a long
+signal. Decisions use a completed bar close and should normally fill at the
+next bar's open with ``signal_exit.entry_delay=1``.
 """
 
 import numpy as np
@@ -29,8 +29,8 @@ class UTCSessionReversalIndicator(BaseIndicator):
     def compute(
         self,
         df: pd.DataFrame,
-        reversal_start_hour: int = 5,
-        reversal_end_hour: int = 17,
+        reversal_start_hour: int = 0,
+        reversal_end_hour: int = 12,
         bar_minutes: int = 60,
         **params,
     ) -> pd.DataFrame:
@@ -140,8 +140,8 @@ class UTCSessionReversalIndicator(BaseIndicator):
     @classmethod
     def get_default_params(cls) -> dict:
         return {
-            "reversal_start_hour": 5,
-            "reversal_end_hour": 17,
+            "reversal_start_hour": 0,
+            "reversal_end_hour": 12,
             "bar_minutes": 60,
         }
 
@@ -154,8 +154,8 @@ class UTCSessionReversalIndicator(BaseIndicator):
     @classmethod
     def get_param_schema(cls) -> dict:
         return {
-            "reversal_start_hour": {"type": "int", "default": 5, "min": 0, "max": 23},
-            "reversal_end_hour": {"type": "int", "default": 17, "min": 0, "max": 23},
+            "reversal_start_hour": {"type": "int", "default": 0, "min": 0, "max": 23},
+            "reversal_end_hour": {"type": "int", "default": 12, "min": 0, "max": 23},
             "bar_minutes": {"type": "int", "default": 60, "min": 1, "max": 1440},
         }
 
