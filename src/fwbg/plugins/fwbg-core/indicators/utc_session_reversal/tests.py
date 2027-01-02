@@ -42,6 +42,17 @@ def test_first_row_at_session_boundary_remains_nan():
     assert result.iloc[0][list(mod.OUTPUT_COLUMNS)].isna().all()
 
 
+def test_non_hour_divisor_intervals_accept_aligned_timestamps():
+    index = pd.date_range("2024-01-01", periods=32, freq="45min")
+    frame = pd.DataFrame({"O": 100.0, "C": 100.0}, index=index)
+
+    result = Indicator().compute(frame, bar_minutes=45)
+
+    assert result.loc["2024-01-01 11:15", "utc_session_long"] == 1.0
+    assert result.loc["2024-01-01 23:15", "utc_session_exit_long"] == 1.0
+    assert result.loc["2024-01-01 23:15", "utc_session_exit_short"] == 1.0
+
+
 def test_missing_prior_session_exits_to_cash_without_fabricating_a_signal():
     frame = hourly().drop(pd.Timestamp("2024-01-01 08:00"))
     result = Indicator().compute(frame)

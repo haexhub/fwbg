@@ -58,7 +58,7 @@ class UTCSessionReversalIndicator(BaseIndicator):
             timestamp.second != 0
             or timestamp.microsecond != 0
             or timestamp.nanosecond != 0
-            or timestamp.minute % bar_minutes != 0
+            or (timestamp.hour * 60 + timestamp.minute) % bar_minutes != 0
             for timestamp in timestamps
         ):
             raise ValueError("bar timestamps must align to exact interval boundaries")
