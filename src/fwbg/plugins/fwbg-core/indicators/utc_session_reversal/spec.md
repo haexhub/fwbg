@@ -17,6 +17,9 @@ close lands exactly on a session boundary. The signal uses only bars from the
 previous completed reversal session. Since that close determines the signal,
 `signal_exit.entry_delay=1` fills at the next bar's open. `entry_delay=0` is
 available only for strategies that explicitly assume a close-auction order.
+When a boundary exits one side and signals the other, the old position closes
+at the boundary bar's close and the new position enters at the following
+bar's open when `entry_delay=1`.
 If a data gap skips one boundary, the transition is emitted at the first
 available bar close after that boundary; execution then starts at the following
 open. If a gap skips multiple boundaries, both exit flags are emitted without a
@@ -42,7 +45,9 @@ consistent with the indicator contract.
 - `reversal_end_hour` (int, default `12`): UTC end of that session and start
   of the complementary always-long session.
 - `bar_minutes` (int, default `60`): bar interval; it must divide one day and
-  the reversal session must contain a whole number of bars.
+  the reversal session must contain a whole number of bars. Both session
+  boundary hours must align exactly to that interval (`hour * 60` must be
+  divisible by `bar_minutes`).
 
 The previous session must have every expected bar and finite open and close
 values. An incomplete session produces no directional entry at the next
