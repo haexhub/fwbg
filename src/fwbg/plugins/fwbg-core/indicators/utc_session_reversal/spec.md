@@ -17,7 +17,11 @@ close lands exactly on a session boundary. The signal uses only bars from the
 previous completed reversal session. Since that close determines the signal,
 `signal_exit.entry_delay=1` fills at the next bar's open. `entry_delay=0` is
 available only for strategies that explicitly assume a close-auction order.
-The first output row is NaN, consistent with the indicator contract.
+If a data gap skips one boundary, the transition is emitted at the first
+available bar close after that boundary; execution then starts at the following
+open. If a gap skips multiple boundaries, both exit flags are emitted without a
+new position, so the state returns to flat. The first output row is NaN,
+consistent with the indicator contract.
 
 ## Outputs
 
