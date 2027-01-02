@@ -311,6 +311,7 @@ def test_registered_signal_event_analysis_applies_cutoff_and_records(tmp_path, g
     assert config["strategy"]["signal_event"]["signal_file"] == str(signals.resolve())
     assert config["strategy"]["signal_event"]["event_horizon"] == 3
     assert config["strategy"]["signal_event"]["sign_permutations"] == 1000
+    assert config["strategy"]["signal_event"]["permutation_seed"] == 0
 
 
 def test_signal_event_analysis_is_gated_before_signal_file_read(
